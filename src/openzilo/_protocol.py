@@ -79,6 +79,7 @@ class AudioCommand(IntEnum):
     RECORDING_STOPPED = 0x0519
     GET_RECORDING_STATUS = 0x051A
     RECORDING_STATUS = 0x051B
+    LIVE_DATA_BATCH = 0x0520
 
 
 class SensorCommand(IntEnum):

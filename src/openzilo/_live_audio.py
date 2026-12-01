@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from ._core import native, call, native_packet
-from ._errors import AudioDecodeError, ProtocolError, TimeoutError
+from ._errors import AudioDecodeError, DeviceError, ProtocolError, TimeoutError
 from ._protocol import AudioCommand, ensure_success
 from ._client import OpenZiloClient
 from ._codec import PcmConfig, _validate_opus_packet, build_opus_recording
@@ -61,13 +61,42 @@ class LiveAudioRecording:
     data: bytes  # Complete OP2C file, suitable for decode_audio_to_wav().
 
 
+DEFAULT_LIVE_BATCH_FRAMES = 4
+
+
+def _resolve_live_batch_frames(client: OpenZiloClient, batch_frames: int | None) -> int:
+    """Resolve balanced live batching from the firmware capability matrix.
+
+    - Explicit ``1..4`` always honors the caller's choice (with v1 fallback if
+      legacy firmware rejects 2-byte subscribe).
+    - ``None`` (default) selects single-PDU adaptive batching (``4``) on
+      firmware advertising v2 capabilities (``live_audio >= 1.1`` or
+      ``imu_calibration >= 1.0``), and v1 single-frame (``1``) on legacy
+      firmware.
+    """
+    if batch_frames is not None:
+        if isinstance(batch_frames, bool) or not isinstance(batch_frames, int) or not (1 <= batch_frames <= 4):
+            raise ValueError("batch_frames must be an integer between 1 and 4")
+        return batch_frames
+    caps = getattr(client, "capabilities", None)
+    if caps is not None:
+        if caps.supports("live_audio", min_major=1, min_minor=1) or caps.supports("imu_calibration", min_major=1):
+            return DEFAULT_LIVE_BATCH_FRAMES
+    return 1
+
+
 async def set_live_audio_subscription(
-    client: OpenZiloClient, enabled: bool, *, timeout_s: float | None = None,
+    client: OpenZiloClient, enabled: bool, *, batch_frames: int | None = None, timeout_s: float | None = None,
 ) -> LiveAudioSubscription:
     """Enable BLE output for subsequent recordings.
 
     AUTO/legacy output is live-only when subscribed. Extended firmware can be
     configured as LIVE_AND_FLASH to retain a complete local backup.
+
+    By default (``batch_frames=None``), selects the most balanced setting from
+    the firmware compatibility matrix: v2 single-PDU adaptive batching (up to 4
+    frames/PDU) on capable firmware, and v1 single-frame mode on legacy
+    firmware. Pass ``batch_frames`` in ``1..4`` to override explicitly.
 
     Enabling requires NUS notifications and ATT MTU >= 128. Firmware is the
     authority on MTU readiness. Disabling aborts an active live recording;
@@ -75,16 +104,17 @@ async def set_live_audio_subscription(
     """
     if enabled and client._audio_owner not in (None, asyncio.current_task()):
         raise ProtocolError("Another audio operation is already active")
+    resolved_batch = _resolve_live_batch_frames(client, batch_frames) if enabled else 1
     timeout = client.command_timeout_s if timeout_s is None else timeout_s
     deadline = asyncio.get_running_loop().time() + max(0.0, timeout)
     return await await_before(
-        _set_live_audio_subscription(client, enabled, timeout), deadline,
+        _set_live_audio_subscription(client, enabled, resolved_batch, timeout), deadline,
         "Timed out waiting for live subscription response",
     )
 
 
 async def _set_live_audio_subscription(
-    client: OpenZiloClient, enabled: bool, timeout_s: float,
+    client: OpenZiloClient, enabled: bool, batch_frames: int, timeout_s: float,
 ) -> LiveAudioSubscription:
     async with client._live_subscription_lock:
         if not isinstance(enabled, bool):
@@ -94,10 +124,19 @@ async def _set_live_audio_subscription(
         # before OTA rather than assuming the device still saves to Flash.
         if enabled:
             client._live_audio_subscribed = True
+        payload = bytes([1, batch_frames]) if (enabled and batch_frames > 1) else bytes([int(enabled)])
         packet = await client.request(
             AudioCommand.LIVE_SUBSCRIBE, AudioCommand.LIVE_SUBSCRIBE_RESP,
-            bytes([int(enabled)]), timeout_s=timeout_s,
+            payload, timeout_s=timeout_s,
         )
+        if enabled and batch_frames > 1 and len(packet.body) >= 2:
+            err = struct.unpack_from(">H", packet.body)[0]
+            if err == 7:
+                # Legacy firmware only accepts 1-byte v1 subscribe payload.
+                packet = await client.request(
+                    AudioCommand.LIVE_SUBSCRIBE, AudioCommand.LIVE_SUBSCRIBE_RESP,
+                    bytes([1]), timeout_s=timeout_s,
+                )
         if len(packet.body) == 3 and packet.body[2] in (0, 1):
             error = struct.unpack_from(">H", packet.body)[0]
             client._live_audio_subscribed = bool(packet.body[2])
@@ -146,12 +185,16 @@ class LiveAudioStream:
 
     def __init__(
         self, client: OpenZiloClient, *, output: Literal["opus", "pcm"],
-        queue_size: int, timeout_s: float, recording_timeout_s: float,
+        queue_size: int, timeout_s: float, recording_timeout_s: float, batch_frames: int | None = None,
     ) -> None:
         if output not in ("opus", "pcm"):
             raise ValueError("output must be 'opus' or 'pcm'")
         if isinstance(queue_size, bool) or not isinstance(queue_size, int) or queue_size < 1:
             raise ValueError("queue_size must be a positive integer")
+        if batch_frames is not None and (
+            isinstance(batch_frames, bool) or not isinstance(batch_frames, int) or not (1 <= batch_frames <= 4)
+        ):
+            raise ValueError("batch_frames must be an integer between 1 and 4")
         for value in (timeout_s, recording_timeout_s):
             if not math.isfinite(value) or value <= 0:
                 raise ValueError("Live audio timeouts must be finite and positive")
@@ -159,6 +202,7 @@ class LiveAudioStream:
         self._output = output
         self._timeout = timeout_s
         self._recording_timeout = recording_timeout_s
+        self._batch_frames = batch_frames
         self._queue: asyncio.Queue[LiveAudioStart | LiveAudioData | LivePcmFrame | LiveAudioEnd] = (
             asyncio.Queue(maxsize=queue_size)
         )
@@ -302,12 +346,19 @@ class LiveAudioStream:
     async def _receive_owned(client: OpenZiloClient, stream: LiveAudioStream) -> None:
         if client._live_audio_subscribed:
             raise ProtocolError("Disable the existing live subscription before starting a managed recording")
-        commands = (AudioCommand.LIVE_START, AudioCommand.LIVE_DATA, AudioCommand.LIVE_END)
+        commands = (
+            AudioCommand.LIVE_START,
+            AudioCommand.LIVE_DATA,
+            AudioCommand.LIVE_DATA_BATCH,
+            AudioCommand.LIVE_END,
+        )
         for command in commands:
             client._drain_queue(int(command))
         try:
             with _PacketInbox(client, commands) as inbox:
-                await set_live_audio_subscription(client, True, timeout_s=stream._timeout)
+                await set_live_audio_subscription(
+                    client, True, batch_frames=stream._batch_frames, timeout_s=stream._timeout,
+                )
                 stream._ready.set()
                 first = await inbox.wait(stream._timeout)
                 if first.command != AudioCommand.LIVE_START:
@@ -326,23 +377,30 @@ class LiveAudioStream:
                         raise TimeoutError("Live recording exceeded its time limit")
                     packet = await inbox.wait(min(5.0, remaining))
                     # The core owns session, sequence, offset, size and END-counter validation.
-                    event = call(validator.accept, native_packet(packet))
-                    if isinstance(event, native.LiveEvent.DATA):
-                        frame = LiveAudioData(event.value.session_id, event.value.sequence,
-                                              event.value.byte_offset, bytes(event.value.data))
-                        if stream._decoder is None:
-                            stream._emit(frame)
+                    if packet.command == AudioCommand.LIVE_DATA_BATCH:
+                        if hasattr(validator, "accept_batch"):
+                            events = call(validator.accept_batch, native_packet(packet))
                         else:
-                            await stream._decode(stream._decoder.decode, frame.data)
-                    elif isinstance(event, native.LiveEvent.END):
-                        end = LiveAudioEnd(**vars(event.value))
-                        if stream._decoder is not None and end.sent_bytes:
-                            await stream._decode(stream._decoder.flush)
-                        stream._emit(end)
-                        stream._end = end
-                        return
+                            events = _accept_batch_fallback(validator, packet.body)
                     else:
-                        raise ProtocolError("Unexpected START during live recording")
+                        events = [call(validator.accept, native_packet(packet))]
+                    for event in events:
+                        if isinstance(event, native.LiveEvent.DATA):
+                            frame = LiveAudioData(event.value.session_id, event.value.sequence,
+                                                  event.value.byte_offset, bytes(event.value.data))
+                            if stream._decoder is None:
+                                stream._emit(frame)
+                            else:
+                                await stream._decode(stream._decoder.decode, frame.data)
+                        elif isinstance(event, native.LiveEvent.END):
+                            end = LiveAudioEnd(**vars(event.value))
+                            if stream._decoder is not None and end.sent_bytes:
+                                await stream._decode(stream._decoder.flush)
+                            stream._emit(end)
+                            stream._end = end
+                            return
+                        else:
+                            raise ProtocolError("Unexpected START during live recording")
         finally:
             if client.is_connected and client._live_audio_subscribed:
                 try:
@@ -350,9 +408,37 @@ class LiveAudioStream:
                 except Exception as exc:
                     _logger.warning("Could not unsubscribe live audio; disconnect before reuse: %s", exc)
 
+def _accept_batch_fallback(validator: Any, body: bytes) -> list[Any]:
+    if len(body) < 17:
+        raise ProtocolError("Truncated live DATA_BATCH")
+    session_id, first_seq, running_off, count, reserved = struct.unpack_from(">IIIBB", body, 0)
+    if session_id == 0 or not (1 <= count <= 4) or reserved != 0:
+        raise ProtocolError("Invalid live DATA_BATCH header")
+    pos = 14
+    events: list[Any] = []
+    for idx in range(count):
+        if pos + 2 > len(body):
+            raise ProtocolError("Truncated live DATA_BATCH frame length")
+        (frame_len,) = struct.unpack_from(">H", body, pos)
+        pos += 2
+        if frame_len == 0 or pos + frame_len > len(body):
+            raise ProtocolError("Invalid live DATA_BATCH frame length")
+        frame_bytes = body[pos : pos + frame_len]
+        pos += frame_len
+        single_body = struct.pack(">IIIH", session_id, first_seq + idx, running_off, frame_len) + frame_bytes
+        events.append(call(validator.accept, native.Packet(
+            version=4, command=int(AudioCommand.LIVE_DATA), body=single_body, body_crc=0,
+        )))
+        running_off += frame_len
+    if pos != len(body):
+        raise ProtocolError("Trailing bytes in live DATA_BATCH")
+    return events
+
+
 def open_live_audio_stream(
     client: OpenZiloClient, *, output: Literal["opus", "pcm"] = "pcm",
     queue_size: int = 64, timeout_s: float = 60.0, recording_timeout_s: float = 70.0,
+    batch_frames: int | None = None,
 ) -> LiveAudioStream:
     """Open one button-triggered recording as ordered START/frame/END events.
 
@@ -362,13 +448,15 @@ def open_live_audio_stream(
     Context exit aborts unfinished capture and attempts bounded unsubscribe.
     """
     return LiveAudioStream(client, output=output, queue_size=queue_size,
-                           timeout_s=timeout_s, recording_timeout_s=recording_timeout_s)
+                           timeout_s=timeout_s, recording_timeout_s=recording_timeout_s,
+                           batch_frames=batch_frames)
 
 
 async def receive_live_audio_file(
     client: OpenZiloClient, *, on_packet: Callable[[LiveAudioData], Any] | None = None,
     on_subscribed: Callable[[], Any] | None = None,
     timeout_s: float = 60.0, recording_timeout_s: float = 70.0,
+    batch_frames: int | None = None,
 ) -> LiveAudioRecording:
     """Collect the verified Opus event stream into one complete OP2C recording.
 
@@ -379,6 +467,7 @@ async def receive_live_audio_file(
     async with open_live_audio_stream(
         client, output="opus", queue_size=client._receive_queue_size,
         timeout_s=timeout_s, recording_timeout_s=recording_timeout_s,
+        batch_frames=batch_frames,
     ) as stream:
         if on_subscribed is not None:
             result = on_subscribed()
