@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.7.0 - 2026-12-01
+
+### Shared native core and codecs
+
+- Delegate protocol v4 framing, session and capability rules, recording/download/live-audio state machines, IMU calibration and signed OTA bundle verification to `libopenzilo>=0.2.0`, sharing portable semantics with the Android SDK.
+- Decode mono/stereo Opus (OP2C) and legacy Speex natively in Rust to PCM and WAV without `ffmpeg` or PyAV, and remove the runtime `cryptography` dependency (`openzilo[pcm]` and CLI `--ffmpeg` remain accepted for compatibility).
+
+### Local Connect API v2 host and client
+
+- Add `ConnectHost`, `ConnectClient`, Connect API v2 event/status/posture types and the `openzilo host` CLI command to share one BLE ring connection across local clients over NDJSON (TCP, Unix domain socket or stdio).
+- Support `status`, `imu`, `gesture`, `live`, `audio`, `recording` and `time` topics with scoped authorization, optional shared token checks, reference-counted IMU leases and automatic exclusive-control cleanup on client disconnect.
+
+### Python 3.11+ requirement and documentation
+
+- Require Python 3.11 or later (`requires-python = ">=3.11"`) and test Python 3.11–3.14 in CI. Python 3.10 environments remain resolved to `0.6.4` by `pip` and `uv`.
+- Add generated CLI reference pages, federated documentation manifest metadata, and community/application links.
+
 ## 0.6.4 - 2026-11-24
 
 - Recover from a packet body CRC failure by dropping the corrupt packet and continuing to process valid packets from the same BLE receive batch.
