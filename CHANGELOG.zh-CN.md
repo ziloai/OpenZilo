@@ -2,6 +2,29 @@
 
 # 更新日志
 
+## 0.7.0 - 2026-12-01
+
+<a id="shared-native-core-and-codecs"></a>
+
+### 共享原生核心与音频编解码
+
+- 将协议 v4 分帧、会话与能力检查、录音／下载／实时音频状态机、本机 IMU 校准及签名 OTA 包验签委托给 `libopenzilo>=0.2.0`，与 Android SDK 共用一致的跨平台语义。
+- 由原生 Rust 直接将单声道／双声道 Opus（OP2C）与旧版 Speex 解码为 PCM 和 WAV，无需安装 `ffmpeg` 或 PyAV，并移除运行时的 `cryptography` 依赖（保留 `openzilo[pcm]` 与 CLI `--ffmpeg` 以兼容现有脚本）。
+
+<a id="local-connect-api-v2-host-and-client"></a>
+
+### 本机 Connect API v2 宿主与客户端
+
+- 新增 `ConnectHost`、`ConnectClient`、Connect API v2 状态／姿态／手势事件类型及 `openzilo host` 子命令，通过 NDJSON（TCP、Unix 域套接字或 stdio）向本机多个客户端共享单条蓝牙连接。
+- 支持 `status`、`imu`、`gesture`、`live`、`audio`、`recording`、`time` 主题，提供按权限范围授权、可选令牌校验、IMU 引用计数租约及客户端断开时的独占资源自动回收。
+
+<a id="python-311-requirement-and-documentation"></a>
+
+### Python 3.11+ 运行环境与文档
+
+- 最低运行环境提升至 Python 3.11（`requires-python = ">=3.11"`），CI 覆盖 Python 3.11–3.14；Python 3.10 环境由 `pip` 和 `uv` 自动保留在 `0.6.4`。
+- 新增自动生成的 CLI 参数参考、联邦文档清单以及社区与新应用链接。
+
 ## 0.6.4 - 2026-11-24
 
 - BLE 数据包的包体 CRC 校验失败时，仅丢弃损坏的包，继续处理同一批接收数据中的有效包。
