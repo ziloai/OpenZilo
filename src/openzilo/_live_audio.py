@@ -80,7 +80,7 @@ def _resolve_live_batch_frames(client: OpenZiloClient, batch_frames: int | None)
         return batch_frames
     caps = getattr(client, "capabilities", None)
     if caps is not None:
-        if caps.supports("live_audio", min_major=1, min_minor=1) or caps.supports("imu_calibration", min_major=1):
+        if caps.supports("live_audio", major=1, min_minor=1) or caps.supports("imu_calibration", major=1):
             return DEFAULT_LIVE_BATCH_FRAMES
     return 1
 
