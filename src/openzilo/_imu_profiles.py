@@ -122,9 +122,13 @@ async def require_software_imu_source(client: OpenZiloClient) -> None:
 
 class CalibratedImuStream:
     """Physical-unit view of raw batches; only valid inside its opening context."""
-    def __init__(self, client, config, profile):
+    def __init__(self, client, config, profile, *, calibration: ImuCalibration | None = None):
         self.config = config
         self.profile = profile
+        self.calibration = (
+            calibration if calibration is not None
+            else (profile.calibration if profile is not None else ImuCalibration.identity(config))
+        )
         self._client = client
         self._connection = client._connection_token
         self._closed = False
@@ -140,7 +144,9 @@ class CalibratedImuStream:
         batch = await wait_sensor_data(self._client)
         if self._client._connection_token is not self._connection:
             raise TransportError('Connection changed while receiving IMU data')
-        return self.profile.apply(batch, self.config)
+        if self.profile is not None:
+            return self.profile.apply(batch, self.config)
+        return apply_imu_calibration(batch, self.config, self.calibration)
 
 
 @asynccontextmanager
@@ -168,19 +174,11 @@ async def open_calibrated_imu_stream(client: OpenZiloClient, profile: ImuCalibra
             if caps is None and hasattr(client, '_capability_lock'):
                 caps = await get_device_capabilities(client)
             firmware_calibrated = caps is not None and caps.supports('imu_calibration', major=1)
+        calibration: ImuCalibration | None = None
         if firmware_calibrated:
-            info = await get_system_info(client)
-            identifier = device_id or getattr(client.transport, 'address', None) or 'device'
             started = True
             start_info = await start_sensor_report(client, config=config)
-            profile = ImuCalibrationProfile(
-                device_key=imu_device_key(identifier),
-                firmware_version=info.firmware_version,
-                model=info.model,
-                calibration=ImuCalibration.identity(start_info),
-                accel_validated=False,
-                gyro_validated=False,
-            )
+            calibration = ImuCalibration.identity(start_info)
         else:
             await require_software_imu_source(client)
             identifier = device_id or getattr(client.transport, 'address', None)
@@ -196,7 +194,7 @@ async def open_calibrated_imu_stream(client: OpenZiloClient, profile: ImuCalibra
         if connection is not client._connection_token:
             raise TransportError('Connection changed while opening IMU stream')
         client._drain_queue(0x0605)
-        stream = CalibratedImuStream(client, start_info, profile)
+        stream = CalibratedImuStream(client, start_info, profile, calibration=calibration)
         yield stream
     finally:
         if stream:

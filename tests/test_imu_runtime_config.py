@@ -11,6 +11,7 @@ from openzilo import (
     ImuRuntimeConfig,
     Packet,
     get_imu_runtime_config,
+    open_calibrated_imu_stream,
     set_imu_runtime_config,
     start_sensor_report,
 )
@@ -18,10 +19,22 @@ from openzilo._protocol import SensorCommand
 
 
 class _FakeClient:
-    def __init__(self, *, capabilities=None, responses=None):
+    def __init__(self, *, capabilities=None, responses=None, data_packets=None):
         self.capabilities = capabilities
         self.responses = list(responses or [])
+        self.data_packets = list(data_packets or [])
         self.requests = []
+        self._connection_token = object()
+        self._software_imu_stream_active = False
+
+    def _drain_queue(self, _command):
+        return None
+
+    async def wait_for_command(self, command, *, timeout_s=None):
+        del timeout_s
+        if not self.data_packets:
+            raise AssertionError(f"Unexpected wait_for_command: 0x{int(command):04X}")
+        return self.data_packets.pop(0)
 
     async def request(self, command, response_command, body=b"", *, timeout_s=None):
         self.requests.append((int(command), int(response_command), bytes(body), timeout_s))
@@ -173,6 +186,35 @@ class ImuRuntimeConfigTests(unittest.IsolatedAsyncioTestCase):
         unknown_client = _FakeClient(capabilities=None, responses=[cmd_not_exist])
         with self.assertRaises(CompatibilityError):
             await set_imu_runtime_config(unknown_client, ImuRuntimeConfig.accel_only())
+
+    async def test_open_calibrated_imu_stream_passes_through_on_firmware_calibrated_device(self):
+        caps = _caps(FeatureVersion(name="imu_calibration", major=1, minor=0))
+        start_resp = Packet(
+            command=int(SensorCommand.START_REPORT_RESP),
+            body=struct.pack(">HHHH", 0, 100, 16, 2000),
+        )
+        stop_resp = Packet(
+            command=int(SensorCommand.STOP_REPORT_RESP),
+            body=struct.pack(">H", 0),
+        )
+        # Single-sample 0x0605 batch: seq=0 (u32), count=1 (u8), sample_size=16 (u8),
+        # sample: timestamp_ms=100 (u32), ax=0, ay=0, az=2048 (1.0g @ ±16g), gx=0, gy=0, gz=0
+        sample_body = struct.pack(">IBBIhhhhhh", 0, 1, 16, 100, 0, 0, 2048, 0, 0, 0)
+        data_pkt = Packet(command=int(SensorCommand.DATA_FRAME), body=sample_body)
+
+        client = _FakeClient(
+            capabilities=caps,
+            responses=[start_resp, stop_resp],
+            data_packets=[data_pkt],
+        )
+        async with open_calibrated_imu_stream(client) as stream:
+            self.assertIsNone(stream.profile)
+            self.assertEqual(stream.calibration.accel_range_g, 16)
+            batch = await stream.__anext__()
+            self.assertEqual(len(batch.samples), 1)
+            self.assertAlmostEqual(batch.samples[0].accel_g[2], 1.0, places=3)
+            self.assertAlmostEqual(batch.samples[0].gyro_dps[0], 0.0, places=3)
+        self.assertEqual([req[0] for req in client.requests], [0x0601, 0x0603])
 
 
 if __name__ == "__main__":
