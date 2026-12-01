@@ -24,13 +24,13 @@ error_code: int  # 设备返回的非 0 错误码。
 # 设备明确返回错误时抛出，例如 busy、参数错误、文件不存在。
 
 AudioDecodeError
-# 录音数据无法解码为可播放 WAV，或 ffmpeg 30 秒内未完成。
+# 录音数据损坏，无法解码为可播放 WAV。
 
 SpeexDecoderUnavailable
-# 缺少 ffmpeg 或自定义 Speex 解码器不可用。
+# 自定义 Speex 解码器不可用（或直接调用 decode_ogg_speex_with_ffmpeg 时缺少 ffmpeg）。
 
 OpusDecoderUnavailable
-# 缺少 ffmpeg，无法解码 OP2C 录音。
+# 原生 Opus 解码器无法初始化。
 ```
 
 ## `TransportError: Install bleak to use BLE transport`
@@ -71,7 +71,7 @@ uv run python your_script.py
 
 ## 录音可以下载但不能解码
 
-确认安装了 `ffmpeg`，并且命令行能执行 `ffmpeg -version`。如果只需要保存原始录音，可以直接保留 `download_audio_file()` 返回的 `bytes` 或 `save_audio_bundle()` 生成的 raw 文件。
+Speex 与 OP2C 录音由 `libopenzilo` 原生解码。如果抛出 `AudioDecodeError`，可能是录音数据被截断或 Speex 参数与预期不符；可保留 `download_audio_file()` 返回的 `bytes` 或 `save_audio_bundle()` 生成的原始 `.bin` 文件以便排查或按自定义参数重解。
 
 ## 清空录音后能恢复吗
 

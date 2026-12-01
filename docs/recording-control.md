@@ -13,15 +13,15 @@ Start and stop recordings with Python or the CLI, and configure channels, bitrat
 Select a device, then record five seconds and download it:
 
 ```bash
-uv run openzilo device use
-uv run openzilo audio-record recordings/test.wav --seconds 5 --channels 1
+openzilo device use
+openzilo audio-record recordings/test.wav --seconds 5 --channels 1
 ```
 
-WAV output requires `ffmpeg`. Inspect settings and recording status:
+WAV conversion runs natively via `libopenzilo`. Inspect settings and recording status:
 
 ```bash
-uv run openzilo audio-config
-uv run openzilo audio-status
+openzilo audio-config
+openzilo audio-status
 ```
 
 See the [CLI guide](cli.en.md) for all commands.

@@ -13,15 +13,15 @@
 先选择设备，再录制 5 秒并下载到电脑：
 
 ```bash
-uv run openzilo device use
-uv run openzilo audio-record recordings/test.wav --seconds 5 --channels 1
+openzilo device use
+openzilo audio-record recordings/test.wav --seconds 5 --channels 1
 ```
 
-生成 WAV 需要安装 `ffmpeg`。查看当前设置和录音状态：
+WAV 转换由 `libopenzilo` 原生完成。查看当前设置和录音状态：
 
 ```bash
-uv run openzilo audio-config
-uv run openzilo audio-status
+openzilo audio-config
+openzilo audio-status
 ```
 
 完整命令见 [命令行指南](cli.zh-CN.md)。

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 """Consume live PCM as it arrives and optionally save one verified WAV.
 
-Install with uv sync --extra pcm. No ffmpeg executable is required.
+Install with uv sync. Decoding runs natively via libopenzilo; no external tools are required.
 """
 
 import argparse

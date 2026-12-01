@@ -32,23 +32,18 @@ python -m pip install openzilo
 
 To install the development version from Git, run `uv add git+https://github.com/ziloai/OpenZilo.git --branch main`.
 
-For device commands, see the [CLI guide](cli.en.md):
+For device commands, install the CLI with `uv tool install openzilo` or run it directly (see the [CLI guide](cli.en.md)):
 
 ```bash
-uvx openzilo shell
+uv tool install openzilo
+openzilo shell
 ```
 
-To decode recordings to WAV, install `ffmpeg` and make it available from the command line:
-
-```powershell
-ffmpeg -version
-```
-
-Downloading raw recording bytes without decoding does not require `ffmpeg`.
+Speex and Opus recordings decode natively to PCM/WAV via `libopenzilo`; `ffmpeg` and PyAV are not required.
 
 ## Python
 
-- Python `3.11` or later is recommended.
+- Python `3.11` or later is required.
 - The SDK uses `asyncio`. Call asynchronous BLE operations with `await` inside `async def`.
 - In PyCharm, select the same virtual environment where `bleak` was installed.
 
@@ -64,4 +59,4 @@ Downloading raw recording bytes without decoding does not require `ffmpeg`.
 - Linux generally requires BlueZ and permission for the current user to access Bluetooth.
 - For scan or connection permission problems, check discovery with your system Bluetooth tools first.
 
-Recording-to-WAV conversion needs `ffmpeg`; live PCM uses the `pcm` extra. See [audio decoding](sdk-audio-decoding.en.md) and [live audio](sdk-live-audio.en.md) for the installation requirements.
+See [audio decoding](sdk-audio-decoding.en.md) and [live audio](sdk-live-audio.en.md) for recording conversion and streaming usage.

@@ -60,7 +60,7 @@ For automatic reception, connect and start waiting before recording finishes. If
 
 ## Audio conversion
 
-`save_audio_bundle()` preserves the raw `.bin` and attempts to produce WAV. Converting saved Speex/OP2C requires `ffmpeg`; live PCM requires the optional `pcm` dependency. Raw files remain available if decoding fails.
+`save_audio_bundle()` preserves the raw `.bin` and produces WAV natively via `libopenzilo` (live PCM also decodes natively without `ffmpeg` or PyAV). Raw files remain available if decoding fails.
 
 | File or data | Content | Playback |
 | --- | --- | --- |

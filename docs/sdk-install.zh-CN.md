@@ -32,23 +32,18 @@ python -m pip install openzilo
 
 如需从 Git 安装开发版，可运行 `uv add git+https://github.com/ziloai/OpenZilo.git --branch main`。
 
-直接操作设备可用[命令行工具](cli.zh-CN.md)：
+直接操作设备可用 `uv tool install openzilo` 安装或直接启动[命令行工具](cli.zh-CN.md)：
 
 ```bash
-uvx openzilo shell
+uv tool install openzilo
+openzilo shell
 ```
 
-如果需要把戒指录音解码成 WAV，还需要安装 `ffmpeg`，并确保命令行可以执行：
-
-```powershell
-ffmpeg -version
-```
-
-只下载原始录音字节、不解码时，可以不安装 `ffmpeg`。
+Speex 与 Opus 录音转 PCM/WAV 均由 `libopenzilo` 原生完成，无需安装 `ffmpeg` 或 PyAV。
 
 ## Python
 
-- 推荐 Python `3.11` 或更新版本。
+- 需要 Python `3.11` 或更新版本。
 - SDK 使用 `asyncio`，所有 BLE 设备访问函数都需要在 `async def` 中通过 `await` 调用。
 - PyCharm 中请确认运行脚本使用的是安装了 `bleak` 的同一个虚拟环境。
 
@@ -64,4 +59,4 @@ ffmpeg -version
 - 通常还需要 BlueZ 蓝牙栈，并确保当前用户有访问蓝牙设备的权限。
 - 如果扫描或连接权限异常，可先用系统蓝牙工具确认本机能看到该 MAC 地址。
 
-录音文件转 WAV 需要 `ffmpeg`；实时 PCM 使用可选依赖 `pcm`，安装方法和区别见[音频解码](sdk-audio-decoding.zh-CN.md)与[实时音频](sdk-live-audio.zh-CN.md)。
+录音转换与实时流用法见[音频解码](sdk-audio-decoding.zh-CN.md)与[实时音频](sdk-live-audio.zh-CN.md)。
