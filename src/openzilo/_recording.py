@@ -5,13 +5,66 @@ from __future__ import annotations
 
 import asyncio
 import math
+import struct
 from dataclasses import dataclass
 from enum import IntEnum
 
 from ._client import OpenZiloClient
 from ._core import native, call
-from ._errors import ProtocolError, TimeoutError
-from ._protocol import AudioCommand
+from ._errors import CompatibilityError, ProtocolError, TimeoutError
+from ._protocol import AudioCommand, ensure_success
+
+_ENCODER_CONFIG_VERSION = 1
+_ENCODER_CONFIG_STRUCT = struct.Struct(">BBBBBBBH")
+_ERR_CMD_NOT_EXIST = 6
+
+
+class AudioSignalHint(IntEnum):
+    """Opus encoder signal hint."""
+
+    AUTO = 3000
+    VOICE = 3001
+    MUSIC = 3002
+
+
+@dataclass(frozen=True)
+class AudioEncoderConfig:
+    """Volatile Opus encoder runtime configuration (0x051C/0x051E)."""
+
+    complexity: int = 1
+    vbr: bool = True
+    constrained_vbr: bool = True
+    dtx: bool = False
+    inband_fec: bool = False
+    packet_loss_percent: int = 0
+    signal: AudioSignalHint = AudioSignalHint.VOICE
+
+    def __post_init__(self) -> None:
+        if isinstance(self.complexity, bool) or not isinstance(self.complexity, int) or not 0 <= self.complexity <= 10:
+            raise ValueError("complexity must be an integer in 0..10")
+        for flag_name in ("vbr", "constrained_vbr", "dtx", "inband_fec"):
+            if not isinstance(getattr(self, flag_name), bool):
+                raise ValueError(f"{flag_name} must be a bool")
+        if (
+            isinstance(self.packet_loss_percent, bool)
+            or not isinstance(self.packet_loss_percent, int)
+            or not 0 <= self.packet_loss_percent <= 100
+        ):
+            raise ValueError("packet_loss_percent must be an integer in 0..100")
+        object.__setattr__(self, "signal", AudioSignalHint(self.signal))
+
+    @classmethod
+    def voice_dtx(cls) -> AudioEncoderConfig:
+        """Return a voice-optimized encoder preset with DTX silence suppression enabled."""
+        return cls(
+            complexity=1,
+            vbr=True,
+            constrained_vbr=True,
+            dtx=True,
+            inband_fec=False,
+            packet_loss_percent=0,
+            signal=AudioSignalHint.VOICE,
+        )
 
 
 class AudioOutput(IntEnum):
@@ -85,6 +138,42 @@ class AudioRecordingConfig:
                 and self.output not in (AudioOutput.FLASH, AudioOutput.LIVE_AND_FLASH)):
             raise ValueError("CONTINUE_SAVING requires FLASH or LIVE_AND_FLASH")
 
+    @classmethod
+    def mono_voice(
+        cls,
+        *,
+        output: AudioOutput = AudioOutput.AUTO,
+        disconnect_policy: AudioDisconnectPolicy = AudioDisconnectPolicy.STOP,
+        bitrate: int = 16000,
+        max_duration_ms: int = 60000,
+    ) -> AudioRecordingConfig:
+        """Return a mono 16 kbps voice recording preset."""
+        return cls(
+            output=output,
+            disconnect_policy=disconnect_policy,
+            channels=1,
+            bitrate=bitrate,
+            max_duration_ms=max_duration_ms,
+        )
+
+    @classmethod
+    def stereo(
+        cls,
+        *,
+        output: AudioOutput = AudioOutput.AUTO,
+        disconnect_policy: AudioDisconnectPolicy = AudioDisconnectPolicy.STOP,
+        bitrate: int = 32000,
+        max_duration_ms: int = 60000,
+    ) -> AudioRecordingConfig:
+        """Return a stereo 32 kbps recording preset."""
+        return cls(
+            output=output,
+            disconnect_policy=disconnect_policy,
+            channels=2,
+            bitrate=bitrate,
+            max_duration_ms=max_duration_ms,
+        )
+
 
 @dataclass(frozen=True)
 class AudioRecordingStatus:
@@ -147,18 +236,105 @@ async def set_audio_recording_config(
         return applied
 
 
+def _encode_encoder_config(config: AudioEncoderConfig) -> bytes:
+    if not isinstance(config, AudioEncoderConfig):
+        raise TypeError("encoder_config must be AudioEncoderConfig")
+    return _ENCODER_CONFIG_STRUCT.pack(
+        _ENCODER_CONFIG_VERSION,
+        int(config.complexity),
+        1 if config.vbr else 0,
+        1 if config.constrained_vbr else 0,
+        1 if config.dtx else 0,
+        1 if config.inband_fec else 0,
+        int(config.packet_loss_percent),
+        int(config.signal),
+    )
+
+
+def _parse_encoder_config(body: bytes) -> AudioEncoderConfig:
+    if len(body) < 2:
+        raise ProtocolError("Audio encoder config response is too short")
+    error_code = struct.unpack_from(">H", body, 0)[0]
+    if error_code == _ERR_CMD_NOT_EXIST:
+        raise CompatibilityError("Audio encoder configuration is not supported by this firmware")
+    ensure_success(error_code)
+    payload = body[2:]
+    if len(payload) != _ENCODER_CONFIG_STRUCT.size:
+        raise ProtocolError(f"Unexpected audio encoder config payload length: {len(payload)}")
+    version, complexity, vbr, vbr_c, dtx, fec, loss, signal = _ENCODER_CONFIG_STRUCT.unpack(payload)
+    if version != _ENCODER_CONFIG_VERSION:
+        raise ProtocolError(f"Unsupported audio encoder config version: {version}")
+    try:
+        return AudioEncoderConfig(
+            complexity=complexity,
+            vbr=bool(vbr),
+            constrained_vbr=bool(vbr_c),
+            dtx=bool(dtx),
+            inband_fec=bool(fec),
+            packet_loss_percent=loss,
+            signal=AudioSignalHint(signal),
+        )
+    except ValueError as exc:
+        raise ProtocolError(str(exc)) from exc
+
+
+def _check_encoder_config_support(client: OpenZiloClient) -> None:
+    caps = getattr(client, "capabilities", None)
+    if caps is not None and not caps.supports("imu_calibration", major=1):
+        raise CompatibilityError("Audio encoder configuration is not supported by this firmware")
+
+
+async def get_audio_encoder_config(
+    client: OpenZiloClient, *, timeout_s: float | None = None,
+) -> AudioEncoderConfig:
+    """Query the volatile Opus encoder runtime configuration (0x051C)."""
+    _check_encoder_config_support(client)
+    packet = await client.request(
+        AudioCommand.GET_ENCODER_CONFIG,
+        AudioCommand.ENCODER_CONFIG,
+        timeout_s=timeout_s,
+    )
+    return _parse_encoder_config(bytes(packet.body))
+
+
+async def set_audio_encoder_config(
+    client: OpenZiloClient, config: AudioEncoderConfig, *, timeout_s: float | None = None,
+) -> AudioEncoderConfig:
+    """Apply volatile Opus encoder runtime configuration (0x051E) while idle."""
+    _check_encoder_config_support(client)
+    body = _encode_encoder_config(config)
+    async with client._recording_control_lock:
+        packet = await client.request(
+            AudioCommand.SET_ENCODER_CONFIG,
+            AudioCommand.ENCODER_CONFIG_SET,
+            body,
+            timeout_s=timeout_s,
+        )
+        return _parse_encoder_config(bytes(packet.body))
+
+
 def _session_ack(body: bytes) -> int:
     return call(native.parse_session_ack, bytes(body))
 
 
 async def start_audio_recording(
-    client: OpenZiloClient, *, timeout_s: float | None = None,
+    client: OpenZiloClient,
+    *,
+    config: AudioRecordingConfig | None = None,
+    encoder_config: AudioEncoderConfig | None = None,
+    timeout_s: float | None = None,
 ) -> int:
     """Queue a remote recording and return its session id, not completion.
 
     Register the live receiver first when using LIVE or LIVE_AND_FLASH. A lost
     ACK leaves the outcome unknown: query status instead of retrying START.
+    Optional ``config`` and ``encoder_config`` apply volatile recording/encoder
+    settings before starting; omitting them preserves legacy behavior.
     """
+    if config is not None:
+        await set_audio_recording_config(client, config, timeout_s=timeout_s)
+    if encoder_config is not None:
+        await set_audio_encoder_config(client, encoder_config, timeout_s=timeout_s)
     async with client._recording_control_lock:
         client._check_command_access(AudioCommand.START_RECORDING)
         client._recording_active = True  # conservative if the ACK is lost
