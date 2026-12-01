@@ -12,11 +12,7 @@ import shutil
 import subprocess
 import sys
 import runpy
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    import tomli as tomllib
+import tomllib
 
 import yaml
 from urllib.parse import unquote, urlsplit

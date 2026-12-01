@@ -2,13 +2,13 @@
 
 --8<-- "docs/_includes/devices.en.md"
 
-Detect Speex or Opus recordings, preserve the original file and convert to playable audio. These functions process local bytes without an active BLE connection. See [live audio](sdk-live-audio.en.md) for the PyAV dependency used by live PCM.
+Detect Speex or Opus recordings, preserve the original file and convert to playable audio. These functions process local bytes without an active BLE connection. See [live audio](sdk-live-audio.en.md) for streaming PCM and Opus events.
 
 Code snippets use `import openzilo as sdk`; `ring` is a connected client. See the [quick start](sdk-quickstart.en.md) for a complete connection example.
 
 ## Audio decoding
 
-A recording `.bin` contains legacy Speex frames or mono/stereo Opus in OP2C format. The SDK preserves it, detects its encoding from the content, and uses `ffmpeg` to produce WAV. See [recording formats](architecture.en.md#recording-formats).
+A recording `.bin` contains legacy Speex frames or mono/stereo Opus in OP2C format. The SDK preserves it, detects its encoding from the content, and decodes it natively via `libopenzilo` to produce WAV without needing `ffmpeg`. See [recording formats](architecture.en.md#recording-formats).
 
 ```python
 bundle = sdk.save_audio_bundle(file_index=0, data=raw_audio, output_dir="audio")
@@ -16,11 +16,9 @@ print(bundle.raw_path)
 print(bundle.play_path)
 ```
 
-Without `ffmpeg`, downloading still works, but decoding raises `SpeexDecoderUnavailable` or `OpusDecoderUnavailable`.
-
 ## `save_audio_bundle()`
 
-Purpose: preserve raw recording data and attempt playable WAV output.
+Purpose: preserve raw recording data and generate playable WAV output.
 
 ```python
 bundle = sdk.save_audio_bundle(
@@ -35,7 +33,7 @@ print(bundle.play_path)
 
 Returns: `AudioBundle`.
 
-Missing `ffmpeg` or decoding failure raises `SpeexDecoderUnavailable`, `OpusDecoderUnavailable` or `AudioDecodeError`.
+Invalid or corrupted audio raises `AudioDecodeError` (or `SpeexDecoderUnavailable` / `OpusDecoderUnavailable` if a decoder cannot be initialized).
 
 ## Audio decoding helpers
 

@@ -6,7 +6,7 @@ This repository contains the Python BLE SDK and CLI for compatible OpenZilo ring
 
 - Start with [llms.txt](llms.txt) for the documentation index.
 - Start with [installation](docs/sdk-install.zh-CN.md) and [quick start](docs/sdk-quickstart.zh-CN.md). Use [docs/python-sdk.zh-CN.md](docs/python-sdk.zh-CN.md) as the Python API index; it links to feature guides. Use [docs/protocol.zh-CN.md](docs/protocol.zh-CN.md) for wire fields, and [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md) for transport and audio behavior.
-- Use [examples/](examples/) for small runnable examples. `ffmpeg` is needed only for Speex/Opus-to-WAV conversion.
+- Use [examples/](examples/) for small runnable examples. Speex and Opus-to-WAV decoding run natively via `libopenzilo` without external tools.
 
 ## Working agreements
 

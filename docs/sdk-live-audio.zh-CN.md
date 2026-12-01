@@ -36,7 +36,7 @@ async with sdk.OpenZiloClient(address=ADDRESS) as ring:
 
 --8<-- "docs/_includes/features.zh-CN.md:live-audio"
 
-安装 PCM 解码依赖：`uv add "openzilo[pcm]"`。PyAV 提供进程内解码，PCM 流不需要 `ffmpeg` 可执行文件；`output="opus"` 只需要基础 SDK。
+PCM 解码由 `libopenzilo` 在进程内原生完成，不需要安装 PyAV 或 `ffmpeg` 可执行文件（`openzilo[pcm]` 仅为兼容保留）；只接收原始 Opus 包时使用 `output="opus"`。
 
 ```python
 async with sdk.open_live_audio_stream(
@@ -77,7 +77,7 @@ async with sdk.open_live_audio_stream(
 
 收到并通过检查的 `LiveAudioEnd` 后，才能确认整段录音完整。已输出的 PCM 可能在随后遇到丢包、断线、错误 END 或解码失败，应用应区分尚未收完的音频和完整录音。取消与提前退出不产生成功 END；尚未结束的数据应视为部分音频。空录音可以包含 START 和 END 而没有音频帧。
 
-缺少 PyAV 或无法初始化解码器时抛出 `OpusDecoderUnavailable`，在开启订阅前失败；解码失败抛出 `AudioDecodeError`。协议、设备、超时和断线异常与文件接收相同。退出会尝试退订；退订失败会记录警告，请断开重连后再进行音频操作或 OTA。流对象不可复用，也不能同时由多个任务读取。
+无法初始化解码器时抛出 `OpusDecoderUnavailable`，在开启订阅前失败；解码失败抛出 `AudioDecodeError`。协议、设备、超时和断线异常与文件接收相同。退出会尝试退订；退订失败会记录警告，请断开重连后再进行音频操作或 OTA。流对象不可复用，也不能同时由多个任务读取。
 
 取消操作后若连接无法继续使用，请断开重连，再执行音频或升级操作。
 

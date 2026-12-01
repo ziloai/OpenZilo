@@ -2,13 +2,13 @@
 
 --8<-- "docs/_includes/devices.zh-CN.md"
 
-识别 Speex 或 Opus 录音，保存原始文件并转换为可播放音频。这些操作处理本地字节，不需要保持蓝牙连接。实时 PCM 的 PyAV 依赖见[实时音频](sdk-live-audio.zh-CN.md)。
+识别 Speex 或 Opus 录音，保存原始文件并转换为可播放音频。这些操作处理本地字节，不需要保持蓝牙连接。实时 PCM 与 Opus 事件流见[实时音频](sdk-live-audio.zh-CN.md)。
 
 以下代码片段使用 `import openzilo as sdk`；`ring` 表示已连接的客户端，完整连接示例见[快速开始](sdk-quickstart.zh-CN.md)。
 
 ## 音频解码
 
-录音 `.bin` 是`V2.001.0002.0000` 的 Speex 帧流，或 `V2.001.0002.0001` 的 OP2C 格式的单声道或双声道 Opus 文件。SDK 会保留原始 `.bin`，按内容识别编码，并借助 `ffmpeg` 解码为 `.wav`；格式说明见[录音文件格式](architecture.zh-CN.md#录音文件格式)。
+录音 `.bin` 是 `V2.001.0002.0000` 的 Speex 帧流，或 `V2.001.0002.0001` 的 OP2C 格式的单声道或双声道 Opus 文件。SDK 会保留原始 `.bin`，按内容识别编码，并由 `libopenzilo` 原生解码为 `.wav`，无需安装 `ffmpeg`；格式说明见[录音文件格式](architecture.zh-CN.md#录音文件格式)。
 
 ```python
 bundle = sdk.save_audio_bundle(file_index=0, data=raw_audio, output_dir="audio")
@@ -16,11 +16,9 @@ print(bundle.raw_path)
 print(bundle.play_path)
 ```
 
-如果缺少 `ffmpeg`，下载录音仍然可行，但解码会抛出 `SpeexDecoderUnavailable` 或 `OpusDecoderUnavailable`。
-
 ## `save_audio_bundle()`
 
-作用：保存原始录音，并尝试生成可播放 WAV。
+作用：保存原始录音，并生成可播放 WAV。
 
 ```python
 bundle = sdk.save_audio_bundle(
@@ -35,7 +33,7 @@ print(bundle.play_path)
 
 返回：`AudioBundle`
 
-常见异常：缺少 `ffmpeg` 或解码失败时抛出 `SpeexDecoderUnavailable` / `OpusDecoderUnavailable` / `AudioDecodeError`。
+常见异常：音频损坏或解码失败时抛出 `AudioDecodeError`（解码器不可用时抛出 `SpeexDecoderUnavailable` / `OpusDecoderUnavailable`）。
 
 ## 录音解码辅助函数
 

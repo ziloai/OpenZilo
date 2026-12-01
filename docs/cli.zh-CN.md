@@ -108,7 +108,7 @@ openzilo audio-stop 123 --cancel
 
 配置在重连后保留，重启后恢复默认值。`audio-record` 默认使用 Flash 输出和断连停止策略，其他未指定字段沿用设备配置；`--max-duration-ms` 是设备侧时长上限（0 表示不限时，或 20–60000 毫秒，20 毫秒步进），`--seconds` 是 CLI 请求停止前等待的时间（0.02–60 秒）。设备上限更短时可能提前结束。
 
-转换 Speex/Opus 为 WAV 需要可执行的 `ffmpeg`，可以通过 `--ffmpeg /path/to/ffmpeg` 指定。接收、下载和解码已保存录音：
+Speex/Opus 转 WAV 由 `libopenzilo` 原生完成（`--ffmpeg` 选项为兼容保留）。接收、下载和解码已保存录音：
 
 ```sh
 openzilo audio-receive recordings/button.wav

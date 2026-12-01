@@ -12,14 +12,12 @@ Use the supplied charging accessory. Red flashes indicate charging; steady green
 
 ## 2. Install and connect
 
-You need Python 3.10 or later, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Bluetooth Low Energy support. Linux also requires BlueZ and permission to access Bluetooth. Install `ffmpeg` to convert recordings to WAV.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/), Python 3.11+ (uv can install it), and Bluetooth Low Energy support. Linux also requires BlueZ and permission to access Bluetooth.
 
 ```bash
-git clone https://github.com/ziloai/OpenZilo.git
-cd OpenZilo
-uv sync --locked
-uv run openzilo device use
-uv run openzilo info
+uv tool install openzilo
+openzilo device use
+openzilo info
 ```
 
 Select a ring from the scan results. Its address is saved locally. Close other apps connected to the ring first. `info` shows the model, firmware version and battery level.
@@ -31,20 +29,18 @@ Later commands use the saved device. Run `device use` again to change it, or sup
 Hold the button, speak after the green light appears, then release to finish. Firmware `V2.001.0002.0001` needs no recording-mode change. If `V2.001.0002.0000` is in gesture mode, return to recording mode using [Buttons and modes](https://github.com/ziloai/OpenZilo/wiki/Buttons-and-Modes).
 
 ```bash
-uv run openzilo audio-count
-uv run openzilo audio-download 0 first-recording.wav
+openzilo audio-count
+openzilo audio-download 0 first-recording.wav
 ```
 
-Confirm the count increased, then download file index `0`. This is the first stored recording, not necessarily the latest one. The command produces a playable WAV and preserves the original data.
-
-If conversion fails, check that `ffmpeg -version` runs. Keep the original `.bin` file for conversion later. Renaming its extension does not convert the audio.
+Confirm the count increased, then download file index `0`. This is the first stored recording, not necessarily the latest one. The command produces a playable WAV natively and preserves the original `.bin` data; renaming its extension does not convert the audio format.
 
 ## 4. Receive IMU data
 
 Direct startup requires firmware **V2.001.0002.0001 or later**. On `V2.001.0002.0000`, enter gesture mode with a short press first, then run:
 
 ```bash
-uv run openzilo sensor-stream --seconds 10
+openzilo sensor-stream --seconds 10
 ```
 
 Move your hand to see data in the terminal. The command stops reporting and disconnects when finished; Ctrl+C ends it early. Check [feature requirements](../docs/features.en.md) for other firmware.

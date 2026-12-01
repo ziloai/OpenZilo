@@ -36,7 +36,7 @@ Live recording requires firmware **V2.001.0002.0001 or later**. Live-only record
 
 --8<-- "docs/_includes/features.en.md:live-audio"
 
-Install PCM decoding dependencies with `uv add "openzilo[pcm]"`. PyAV decodes in-process, without an `ffmpeg` executable. `output="opus"` needs only the base SDK.
+PCM decoding runs natively in-process via `libopenzilo`; neither PyAV nor an `ffmpeg` executable is required (the `openzilo[pcm]` extra is retained for compatibility). Use `output="opus"` to consume original Opus packets without decoding.
 
 ```python
 async with sdk.open_live_audio_stream(
@@ -77,7 +77,7 @@ Consume audio events promptly; slow handling raises `ProtocolError`. Local consu
 
 Only a validated `LiveAudioEnd` confirms a complete recording. PCM already delivered can be followed by loss, disconnect, invalid END or decoding failure. Distinguish partial audio from a complete recording. Cancellation and early exit produce no successful END. Empty recordings may contain START and END without audio frames.
 
-Missing PyAV or decoder initialization failure raises `OpusDecoderUnavailable` before subscription; decoding failure raises `AudioDecodeError`. Other protocol, device, timeout and transport exceptions match file reception. Context exit attempts unsubscribe; on failure it logs a warning. Reconnect before more audio or OTA operations. A stream cannot be reused or read by concurrent tasks.
+Decoder initialization failure raises `OpusDecoderUnavailable` before subscription; decoding failure raises `AudioDecodeError`. Other protocol, device, timeout and transport exceptions match file reception. Context exit attempts unsubscribe; on failure it logs a warning. Reconnect before more audio or OTA operations. A stream cannot be reused or read by concurrent tasks.
 
 If the connection becomes unusable after cancellation, reconnect before more audio or update operations.
 

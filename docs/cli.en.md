@@ -108,7 +108,7 @@ openzilo audio-stop 123 --cancel
 
 Configuration survives reconnection and resets on reboot. `audio-record` defaults to flash storage and stopping on disconnect; unspecified settings retain device values. `--max-duration-ms` is the device limit (0 for unlimited, or 20–60000 ms in 20 ms steps); `--seconds` is how long the CLI waits before requesting stop (0.02–60 seconds). A shorter device limit ends recording earlier.
 
-Converting Speex/Opus to WAV requires an `ffmpeg` executable; specify it with `--ffmpeg /path/to/ffmpeg`. Legacy recordings can be received after a button recording or downloaded:
+Speex/Opus-to-WAV conversion runs natively via `libopenzilo` (`--ffmpeg` is retained for CLI compatibility). Recordings can be received after a button recording, downloaded, or decoded locally:
 
 ```sh
 openzilo audio-receive recordings/button.wav

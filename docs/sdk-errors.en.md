@@ -24,13 +24,13 @@ error_code: int  # Nonzero device error code.
 # Explicit device error, such as busy, invalid argument or missing file.
 
 AudioDecodeError
-# Audio cannot be decoded to playable WAV, or ffmpeg exceeds 30 seconds.
+# Audio data is corrupted or cannot be decoded to playable WAV.
 
 SpeexDecoderUnavailable
-# ffmpeg is missing or a custom Speex decoder is unavailable.
+# Custom Speex decoder is unavailable (or ffmpeg is missing when calling decode_ogg_speex_with_ffmpeg).
 
 OpusDecoderUnavailable
-# ffmpeg is missing, preventing OP2C decoding.
+# Native Opus decoder could not be initialized.
 ```
 
 ## `TransportError: Install bleak to use BLE transport`
@@ -71,7 +71,7 @@ Finish conflicting operations. Enter gesture mode with the button on `V2.001.000
 
 ## Download succeeds but decoding fails
 
-Check that `ffmpeg -version` runs. To keep raw audio only, preserve the returned `bytes` or the raw file written by `save_audio_bundle()`.
+Speex and OP2C recordings decode natively via `libopenzilo`. If `AudioDecodeError` is raised, the recording bytes may be truncated or use unexpected Speex parameters; keep the returned `bytes` or the raw `.bin` file written by `save_audio_bundle()` for inspection or custom decoding.
 
 ## Can deleted recordings be recovered?
 

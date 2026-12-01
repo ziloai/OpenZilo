@@ -60,7 +60,7 @@ magic:"OP2C" | version:u16=1 | channels:u16=1或2 | sample_rate:u16=16000 | fram
 
 ## 音频转换
 
-`save_audio_bundle()` 保留原始 `.bin` 并尝试生成 WAV。转换已有 Speex／OP2C 文件需要 `ffmpeg`；实时 PCM 需要可选的 `pcm` 依赖。原始文件在解码失败时仍保留。
+`save_audio_bundle()` 保留原始 `.bin` 并通过 `libopenzilo` 原生生成 WAV（实时 PCM 同样由原生库解码，无需 `ffmpeg` 或 PyAV）。原始文件在解码失败时仍保留。
 
 | 文件或数据 | 内容 | 播放方式 |
 | --- | --- | --- |

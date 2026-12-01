@@ -12,14 +12,12 @@
 
 ## 2. 安装并连接
 
-需要 Python 3.10 或更新版本、[uv](https://docs.astral.sh/uv/getting-started/installation/) 和支持低功耗蓝牙的电脑。Linux 还需要 BlueZ 和蓝牙访问权限。将录音转成 WAV 时需要安装 `ffmpeg`。
+需要 [uv](https://docs.astral.sh/uv/getting-started/installation/)、Python 3.11+（可由 uv 自动安装）和支持低功耗蓝牙的电脑。Linux 还需要 BlueZ 和蓝牙访问权限。
 
 ```bash
-git clone https://github.com/ziloai/OpenZilo.git
-cd OpenZilo
-uv sync --locked
-uv run openzilo device use
-uv run openzilo info
+uv tool install openzilo
+openzilo device use
+openzilo info
 ```
 
 按提示从扫描结果中选择戒指，设备地址会保存在本机。先关闭其他正在连接戒指的应用。`info` 会显示设备型号、固件版本和电量。
@@ -31,20 +29,18 @@ uv run openzilo info
 按住按键，绿灯亮起后说话，松开结束。固件 `V2.001.0002.0001` 无需切换录音模式；`V2.001.0002.0000` 如已进入手势模式，先按[按键说明](https://github.com/ziloai/OpenZilo/wiki/Buttons-and-Modes-zh-CN)返回录音模式。
 
 ```bash
-uv run openzilo audio-count
-uv run openzilo audio-download 0 first-recording.wav
+openzilo audio-count
+openzilo audio-download 0 first-recording.wav
 ```
 
-先确认录音数量增加，再下载索引 `0` 的文件。索引 `0` 表示第一条已存录音，不一定是刚录的那条。命令生成可播放的 WAV，同时保留原始录音。
-
-WAV 转换失败时，检查 `ffmpeg -version` 是否可执行。保留原始 `.bin` 文件，之后可以重新转换；改文件扩展名不能改变音频格式。
+先确认录音数量增加，再下载索引 `0` 的文件。索引 `0` 表示第一条已存录音，不一定是刚录的那条。命令会原生解码生成可播放的 WAV，同时保留原始 `.bin` 录音；改文件扩展名不能改变音频格式。
 
 ## 4. 查看 IMU 数据
 
 以下直接启动用法需要固件 **V2.001.0002.0001 或更新版本**。使用 `V2.001.0002.0000` 时，先短按进入手势模式，再运行：
 
 ```bash
-uv run openzilo sensor-stream --seconds 10
+openzilo sensor-stream --seconds 10
 ```
 
 移动手部，终端会输出 IMU 数据。运行结束后停止上报并断开连接；按 Ctrl+C 可提前结束。两版行为差异见[版本升级说明](../docs/sdk-migration.zh-CN.md)。
