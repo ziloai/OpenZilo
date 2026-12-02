@@ -338,12 +338,15 @@ wheels = [
 
 [[package]]
 name = "libopenzilo"
-version = "0.2.0"
+version = "0.2.2"
 source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/81/86d2a9f33339c991b2cb82ec7c28ddc7bcb5851dbc16b475c46762d92b3a/libopenzilo-0.2.2.tar.gz", hash = "sha256:ae93b75008ffb618492476b5b81bc6d2dbcdcbc8f6bf4dc96eddf1b80b6eec0c", size = 125409, upload-time = "2026-12-01T08:44:11.578Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c3/b2/3a3650d00462c2ee701dbe9afdf7a6146df587802de77d403e1d8de45ca2/libopenzilo-0.2.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:d08e458614d0a3114f915b0e13d2a33855d191e48e81c8f57c898640356c8c67", size = 1573340, upload-time = "2026-11-25T04:13:03.166Z" },
-    { url = "https://files.pythonhosted.org/packages/fe/07/69214fad57f0fb71eb65aaf9924aa997d61d6aaeffc27fdf1c4e9ba428b2/libopenzilo-0.2.0-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:1a09c88ff956a9f9b5387eeea04145715baa248e65177eb37bdbe0a0d695cbcb", size = 1752284, upload-time = "2026-11-25T04:13:04.484Z" },
-    { url = "https://files.pythonhosted.org/packages/8d/4c/9ef98e7da70a35d2daea30a640fbff689a8fd18d3d7c9722293f83cc0c28/libopenzilo-0.2.0-py3-none-win_amd64.whl", hash = "sha256:e2327518d9ac539ec39d6b44502fbbbb68a42fb849babf0aa3d97130ba55a6b7", size = 1696633, upload-time = "2026-11-25T04:13:05.552Z" },
+    { url = "https://files.pythonhosted.org/packages/5e/5b/6d5e664f900f9aea155c07b40d396d291a1e613cf664ae1b4a5bacbfa620/libopenzilo-0.2.2-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:112c3d31fc8609b491337b71bae1c505a294d78c95d6896675703d56ff2e62a8", size = 1670923, upload-time = "2026-12-01T08:44:04.789Z" },
+    { url = "https://files.pythonhosted.org/packages/13/9e/17fa13d6d24555415c0bcdbc66c8f3d9d042998fb217b06688e0ab970dc3/libopenzilo-0.2.2-py3-none-macosx_11_0_arm64.whl", hash = "sha256:57283a992e827723b36b97e2f8bcc971d5c06535f773bc951bf3bc9f12afb70e", size = 1584225, upload-time = "2026-12-01T08:44:06.313Z" },
+    { url = "https://files.pythonhosted.org/packages/9c/1b/17d9677d7e0c67dc8cdc3867f93466fbcb92658eca6e6e6cec969fc2b1de/libopenzilo-0.2.2-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:26ed9ee71fb87aaa0abc3fcfd64e618bcf228b22cf69aeb6f4acc634da21721d", size = 1691727, upload-time = "2026-12-01T08:44:07.617Z" },
+    { url = "https://files.pythonhosted.org/packages/98/c1/13b4cc6299faba38da4b4fd61993f4eb5a7292a0b2234349558c017707a3/libopenzilo-0.2.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f6b4f4716c82741adcc01c0adf18093f325d97c0b2d15d883ba7cecdc2d73184", size = 1762789, upload-time = "2026-12-01T08:44:09.244Z" },
+    { url = "https://files.pythonhosted.org/packages/31/23/c8d2b9cf0ea01fa72050ab8b985629718490f12848f715a5fc80144e964b/libopenzilo-0.2.2-py3-none-win_amd64.whl", hash = "sha256:ec0e9698386b85fe5f34b94c77a2426c57bef4b03c2262a34992f521c5d1f4e5", size = 1707799, upload-time = "2026-12-01T08:44:10.442Z" },
 ]
 
 [[package]]
@@ -527,7 +530,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "bleak", specifier = ">=0.21" },
-    { name = "libopenzilo", specifier = ">=0.2.0" },
+    { name = "libopenzilo", specifier = ">=0.2.2" },
 ]
 provides-extras = ["pcm"]
 

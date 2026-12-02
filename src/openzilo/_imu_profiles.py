@@ -20,7 +20,7 @@ from ._imu_calibration import (
     CalibratedImuBatch, ImuCalibration, _from_native_calibration, _to_native_calibration,
     apply_imu_calibration,
 )
-from ._sensor import SensorStartInfo, start_sensor_report, stop_sensor_report, wait_sensor_data
+from ._sensor import ImuRuntimeConfig, SensorStartInfo, start_sensor_report, stop_sensor_report, wait_sensor_data
 
 
 def imu_device_key(device_id: str) -> str:
@@ -122,9 +122,13 @@ async def require_software_imu_source(client: OpenZiloClient) -> None:
 
 class CalibratedImuStream:
     """Physical-unit view of raw batches; only valid inside its opening context."""
-    def __init__(self, client, config, profile):
+    def __init__(self, client, config, profile, *, calibration: ImuCalibration | None = None):
         self.config = config
         self.profile = profile
+        self.calibration = (
+            calibration if calibration is not None
+            else (profile.calibration if profile is not None else ImuCalibration.identity(config))
+        )
         self._client = client
         self._connection = client._connection_token
         self._closed = False
@@ -140,16 +144,22 @@ class CalibratedImuStream:
         batch = await wait_sensor_data(self._client)
         if self._client._connection_token is not self._connection:
             raise TransportError('Connection changed while receiving IMU data')
-        return self.profile.apply(batch, self.config)
+        if self.profile is not None:
+            return self.profile.apply(batch, self.config)
+        return apply_imu_calibration(batch, self.config, self.calibration)
 
 
 @asynccontextmanager
 async def open_calibrated_imu_stream(client: OpenZiloClient, profile: ImuCalibrationProfile | None = None,
-                                     *, device_id: str | None = None) -> AsyncIterator[CalibratedImuStream]:
-    """Start/stop a software-corrected stream using a matching local profile.
+                                     *, device_id: str | None = None,
+                                     config: ImuRuntimeConfig | None = None) -> AsyncIterator[CalibratedImuStream]:
+    """Start/stop a calibrated IMU stream compatible with all firmware tiers.
 
-    No calibration commands are sent. Old raw APIs remain unchanged. Do not run
-    another IMU consumer on the same connection while this context owns reports.
+    - On firmware advertising ``imu_calibration`` (hardware/ZUPT zero-offset
+      calibration), passes through device-calibrated samples with an identity
+      profile so no local software double-calibration occurs.
+    - On legacy/raw IMU firmware, loads and applies the matching local
+      software ``ImuCalibrationProfile``.
     """
     if getattr(client, '_software_imu_stream_active', False):
         raise ProtocolError('A software IMU stream already owns this client')
@@ -158,21 +168,33 @@ async def open_calibrated_imu_stream(client: OpenZiloClient, profile: ImuCalibra
     started = False
     connection = client._connection_token
     try:
-        await require_software_imu_source(client)
-        identifier = device_id or getattr(client.transport, 'address', None)
+        firmware_calibrated = False
         if profile is None:
-            profile = load_imu_calibration_profile(imu_calibration_path(identifier))
-        info = await get_system_info(client)
-        profile.check_device(identifier, info.firmware_version, info.model)
-        started = True
-        config = await start_sensor_report(client)
-        if (config.accel_range_g != profile.calibration.accel_range_g or
-                config.gyro_range_dps != profile.calibration.gyro_range_dps):
-            raise CompatibilityError('IMU profile range differs from device configuration')
+            caps = getattr(client, 'capabilities', None)
+            if caps is None and hasattr(client, '_capability_lock'):
+                caps = await get_device_capabilities(client)
+            firmware_calibrated = caps is not None and caps.supports('imu_calibration', major=1)
+        calibration: ImuCalibration | None = None
+        if firmware_calibrated:
+            started = True
+            start_info = await start_sensor_report(client, config=config)
+            calibration = ImuCalibration.identity(start_info)
+        else:
+            await require_software_imu_source(client)
+            identifier = device_id or getattr(client.transport, 'address', None)
+            if profile is None:
+                profile = load_imu_calibration_profile(imu_calibration_path(identifier))
+            info = await get_system_info(client)
+            profile.check_device(identifier, info.firmware_version, info.model)
+            started = True
+            start_info = await start_sensor_report(client, config=config)
+            if (start_info.accel_range_g != profile.calibration.accel_range_g or
+                    start_info.gyro_range_dps != profile.calibration.gyro_range_dps):
+                raise CompatibilityError('IMU profile range differs from device configuration')
         if connection is not client._connection_token:
             raise TransportError('Connection changed while opening IMU stream')
         client._drain_queue(0x0605)
-        stream = CalibratedImuStream(client, config, profile)
+        stream = CalibratedImuStream(client, start_info, profile, calibration=calibration)
         yield stream
     finally:
         if stream:

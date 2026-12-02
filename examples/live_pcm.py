@@ -1,50 +1,71 @@
 # SPDX-License-Identifier: MPL-2.0
-"""Consume live PCM as it arrives and optionally save one verified WAV.
+"""Consume live PCM frames as they arrive and optionally save one verified WAV.
 
-Install with uv sync. Decoding runs natively via libopenzilo; no external tools are required.
+Decoding runs natively via libopenzilo; no external tools are required.
 """
+
+from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import wave
 from pathlib import Path
 
 import openzilo as sdk
 
 
-async def main(address: str, output: Path | None) -> None:
-    # This example collects PCM only when a file is requested. Streaming itself
-    # keeps bounded queues; applications can feed frames directly to ASR/playback.
+async def main(address: str | None, output: Path | None, batch_frames: int | None) -> None:
     chunks: list[bytes] = []
-    async with sdk.OpenZiloClient(address=address) as ring:
-        async with sdk.open_live_audio_stream(ring) as stream:
+    channels = 2
+    sample_rate = 16000
+    ring = await sdk.connect_ring(address=address)
+    try:
+        async with sdk.open_live_audio_stream(ring, batch_frames=batch_frames) as stream:
             print("Subscribed. Hold the record button; release to finish.", flush=True)
             async for event in stream:
                 if isinstance(event, sdk.LiveAudioStart):
-                    print(f"START: {event.sample_rate} Hz, {event.channels} channels")
+                    channels = event.channels
+                    sample_rate = event.sample_rate
+                    print(f"START: {sample_rate} Hz, {channels} channel(s)")
                 elif isinstance(event, sdk.LivePcmFrame):
-                    # event.data: s16le, interleaved L/R, 320 samples per channel.
-                    # Forward to a bounded application queue; avoid blocking I/O.
                     if output is not None:
                         chunks.append(event.data)
-                    if event.sample_offset % 16000 == 0:
-                        print(f"PCM: {event.sample_offset / 16000:.2f}s", flush=True)
+                    if event.sample_offset % sample_rate == 0:
+                        print(f"PCM: {event.sample_offset / sample_rate:.2f}s", flush=True)
                 elif isinstance(event, sdk.LiveAudioEnd):
-                    print(f"Verified END: {event.sent_bytes} encoded bytes; {event.dropped_frames} dropped")
+                    print(
+                        f"Verified END: {event.sent_bytes} encoded bytes; "
+                        f"{event.dropped_frames} dropped"
+                    )
+    finally:
+        await ring.disconnect()
+
     if output is not None:
-        # Publish only after verified END. Errors/cancellation produce no WAV.
+        # Publish only after verified END. Errors or cancellation produce no WAV.
         output.parent.mkdir(parents=True, exist_ok=True)
         with wave.open(str(output), "wb") as writer:
-            writer.setnchannels(2)
+            writer.setnchannels(channels)
             writer.setsampwidth(2)
-            writer.setframerate(16000)
+            writer.setframerate(sample_rate)
             writer.writeframes(b"".join(chunks))
-        print(f"Saved {output}")
+        print(f"Saved {output} ({channels}ch, {sample_rate} Hz)")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--address", required=True)
-    parser.add_argument("--output", type=Path, help="Optional destination WAV")
+    parser.add_argument(
+        "--address",
+        default=os.environ.get("OPENZILO_ADDRESS"),
+        help="BLE address/UUID (omit to auto-discover).",
+    )
+    parser.add_argument("--output", type=Path, help="Optional destination WAV path.")
+    parser.add_argument(
+        "--batch-frames",
+        type=int,
+        default=None,
+        choices=(1, 2, 3, 4),
+        help="Override live audio frames per packet (default: auto-negotiate).",
+    )
     args = parser.parse_args()
-    asyncio.run(main(args.address, args.output))
+    asyncio.run(main(args.address, args.output, args.batch_frames))
