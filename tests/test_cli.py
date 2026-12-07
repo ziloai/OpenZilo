@@ -102,6 +102,22 @@ class CliTests(unittest.IsolatedAsyncioTestCase):
         handler.assert_awaited_once()
         self.assertEqual(handler.call_args.args[0].address, "synthetic")
 
+    async def test_shell_preserves_initial_no_color_across_subcommands(self):
+        from openzilo import _cli_ui as ui
+        observed_modes: list[str] = []
+
+        async def record_info(_args):
+            observed_modes.append(ui.get_color_mode())
+
+        prev_mode = ui.get_color_mode()
+        self.addCleanup(ui.set_color_mode, prev_mode)
+        commands = ["device use synthetic", "info", "--color always info", "info", "exit"]
+        with mock.patch("builtins.input", side_effect=commands), \
+                mock.patch.object(cli, "cmd_info", side_effect=record_info):
+            await self.dispatch(["--no-color", "shell"])
+        self.assertEqual(observed_modes, ["never", "always", "never"])
+        self.assertEqual(ui.get_color_mode(), "never")
+
     async def test_clear_still_requires_confirmation(self):
         config.save_address("synthetic")
         with mock.patch.object(cli, "OpenZiloClient") as connect:

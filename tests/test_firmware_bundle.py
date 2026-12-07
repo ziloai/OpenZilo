@@ -59,6 +59,9 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
         with self.assertRaisesRegex(ValueError, "signature"):
             sdk.inspect_firmware_bundle(self.bundle(), trusted_public_key=foreign)
+        # Omitting trusted_public_key uses the built-in official key (rejects synthetic test key).
+        with self.assertRaisesRegex(ValueError, "signature"):
+            sdk.inspect_firmware_bundle(self.bundle())
 
     def test_rejects_unsupported_schema_and_invalid_signed_header(self):
         self.meta["schema"] = 2
@@ -84,6 +87,15 @@ class BundleTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(ValueError, "signature"):
                     await args.func(args)
                 client.assert_not_called()
+            # --public-key is optional and defaults to the built-in official key.
+            args_default = cli.build_parser().parse_args(["ota-update", str(path)])
+            with patch.object(cli, "OpenZiloClient") as client:
+                with self.assertRaisesRegex(ValueError, "signature"):
+                    await args_default.func(args_default)
+                client.assert_not_called()
+            inspect_default = cli.build_parser().parse_args(["ota-inspect", str(path)])
+            with self.assertRaisesRegex(ValueError, "signature"):
+                await inspect_default.func(inspect_default)
 
     async def test_offline_inspection_displays_all_verified_fields_without_ble(self):
         from openzilo import _cli as cli

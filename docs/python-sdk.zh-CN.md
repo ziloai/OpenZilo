@@ -74,8 +74,8 @@
 | [`receive_auto_audio_file()`](sdk-downloads.zh-CN.md) | `await receive_auto_audio_file(client, timeout_s=None)` | `tuple[int, bytes]` | `V2.001.0002.0001` 收到 `0x050A` 后下载；`V2.001.0002.0000` 接收连续 `0x0505`。 |
 | [`wait_audio_record_result()`](sdk-downloads.zh-CN.md) | `await wait_audio_record_result(client, timeout_s=None)` | `AudioRecordResult` | 需固件 `V2.001.0002.0001` 或更新版本；只等待 `0x050A`，不下载。 |
 | [`set_live_audio_subscription()`](sdk-live-audio.zh-CN.md) | `await set_live_audio_subscription(client, enabled, timeout_s=None)` | `LiveAudioSubscription` | 需固件 `V2.001.0002.0001` 或更新版本。 低层接口，发送 `0x050D` 并等待 `0x050E`。 |
-| [`receive_live_audio_file()`](sdk-live-audio.zh-CN.md) | `await receive_live_audio_file(client, on_packet=None, on_subscribed=None, timeout_s=60.0, recording_timeout_s=70.0)` | `LiveAudioRecording` | 需固件 `V2.001.0002.0001` 或更新版本。 订阅并接收一段实时录音，结束后退订。 |
-| [`open_live_audio_stream()`](sdk-live-audio.zh-CN.md) | `open_live_audio_stream(client, output="pcm", queue_size=64, timeout_s=60.0, recording_timeout_s=70.0)` | `LiveAudioStream` | 需固件 `V2.001.0002.0001` 或更新版本。 `async with` 管理订阅，`async for` 读取录音开始、音频帧和录音结束事件。 |
+| [`receive_live_audio_file()`](sdk-live-audio.zh-CN.md) | `await receive_live_audio_file(client, on_packet=None, on_subscribed=None, timeout_s=60.0, recording_timeout_s=None)` | `LiveAudioRecording` | 需固件 `V2.001.0002.0001` 或更新版本。 订阅并接收一段实时录音，结束后退订。 |
+| [`open_live_audio_stream()`](sdk-live-audio.zh-CN.md) | `open_live_audio_stream(client, output="pcm", queue_size=64, timeout_s=60.0, recording_timeout_s=None)` | `LiveAudioStream` | 需固件 `V2.001.0002.0001` 或更新版本。 `async with` 管理订阅，`async for` 读取录音开始、音频帧和录音结束事件。 |
 | [`clear_audio_files()`](sdk-downloads.zh-CN.md) | `await clear_audio_files(client, timeout_s=None)` | `None` | 删除设备内所有录音，属于破坏性操作。 |
 | [`parse_audio_file_info()`](sdk-downloads.zh-CN.md) | `parse_audio_file_info(body)` | `AudioFileInfo` | 解析 `0x0504` 包体。 |
 | [`parse_audio_data_frame()`](sdk-downloads.zh-CN.md) | `parse_audio_data_frame(body)` | `AudioDataFrame` | 解析 `0x0505` 包体。 |

@@ -44,7 +44,7 @@ async with sdk.open_live_audio_stream(
     output="pcm",             # Default; "opus" is also available
     queue_size=64,
     timeout_s=60.0,
-    recording_timeout_s=70.0,
+    recording_timeout_s=None,
 ) as stream:
     print("Subscribed; hold the recording button now")
     async for event in stream:
@@ -71,7 +71,7 @@ Events arrive in this order:
 
 `sample_offset` starts at 0 and advances by 320 per frame, measured per channel. Divide by 16000 for audio-relative time, not host reception time. Mono frames contain 640 bytes; stereo frames 1280, without WAV headers. Channel count matches the device, with no denoising or mixing. `stream.start` is available after START; `stream.end` and `stream.complete` are set only after validation of the complete recording.
 
-Entering the context waits only for subscription confirmation. `timeout_s` limits subscription and waiting for START separately. `recording_timeout_s` limits reception after START; inter-packet waits are capped at five seconds. A recording is at most 60 seconds and a stream receives one recording; open a new context for the next one.
+Entering the context waits only for subscription confirmation. `timeout_s` limits subscription and waiting for START separately. `recording_timeout_s` optionally limits total reception duration after START (`None` by default for unlimited recordings); inter-packet waits are capped at five seconds. A stream receives one recording; open a new context for the next one.
 
 Consume audio events promptly; slow handling raises `ProtocolError`. Local consumption cannot throttle the device, so pausing reads does not pause recording.
 
@@ -97,7 +97,7 @@ recording = await sdk.receive_live_audio_file(
     on_packet=None,
     on_subscribed=None,
     timeout_s=60.0,
-    recording_timeout_s=70.0,
+    recording_timeout_s=None,
 )
 ```
 
@@ -106,7 +106,7 @@ Arguments:
 - `on_subscribed`: called when the device confirms subscription; use it to prompt recording.
 - `on_packet`: called for each validated `LiveAudioData`, containing original Opus bytes. Whole-recording completeness is confirmed only when the function returns.
 - `timeout_s`: maximum seconds for subscription and waiting for recording start.
-- `recording_timeout_s`: total limit from START to END, with at most five seconds between packets.
+- `recording_timeout_s`: optional total limit from START to END (`None` for unlimited), with at most five seconds between packets.
 
 Callbacks may be synchronous or asynchronous and should return quickly. The function assembles received Opus into a complete file. Slow callbacks can cause reception to fail. For PCM, use `open_live_audio_stream(output="pcm")`.
 

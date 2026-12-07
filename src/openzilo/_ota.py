@@ -95,7 +95,7 @@ async def update_firmware(
     client: OpenZiloClient,
     firmware: bytes,
     *,
-    trusted_public_key: bytes,
+    trusted_public_key: bytes | None = None,
     allow_test_firmware: bool = False,
     progress: Callable[[int, int], None] | None = None,
     timeout_s: float = 30.0,
@@ -105,9 +105,10 @@ async def update_firmware(
     """Upload an official APP package, await reboot, and verify its running version.
 
     Use this connected client exclusively until the call finishes. Stop recording
-    and IMU streaming first. Signed ZIPs require an independently trusted PEM
-    public key; only the verified payload is transmitted. Raw BIN inputs are
-    rejected. Version and compatibility come only from signed metadata.
+    and IMU streaming first. Signed ZIPs are verified automatically against the
+    built-in official PEM public key unless ``trusted_public_key`` is provided;
+    only the verified payload is transmitted. Raw BIN inputs are rejected.
+    Version and compatibility come only from signed metadata.
     ``progress(sent, total)`` reports transfer progress, not installation success.
     The return value is system information read after reboot. A timeout or
     disconnect before confirmation never implies a successful installation.

@@ -48,7 +48,7 @@ magic:"OP2C" | version:u16=1 | channels:u16=1或2 | sample_rate:u16=16000 | fram
 ...
 ```
 
-每个 Opus 包是 20 ms 的 16 kHz 音频，声道数与文件头一致，长度 1～100 字节，一段录音最多 3000 包（60 秒）。文件没有尾部填充或结束标记。
+每个 Opus 包是 20 ms 的 16 kHz 音频，声道数与文件头一致，长度 1～100 字节。文件没有尾部填充或结束标记。
 
 把各个 `0x0505.data` 按 `frame_offset` 拼接后，Speex 录音从第一个长度字段开始，OP2C 录音从文件头开始，不带设备文件管理元数据。`AudioFileInfo.data_size` 是这段编码数据的字节数。SDK 保存的 `.bin` 保持原始格式，便于重新解码。
 

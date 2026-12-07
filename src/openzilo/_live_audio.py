@@ -185,7 +185,8 @@ class LiveAudioStream:
 
     def __init__(
         self, client: OpenZiloClient, *, output: Literal["opus", "pcm"],
-        queue_size: int, timeout_s: float, recording_timeout_s: float, batch_frames: int | None = None,
+        queue_size: int, timeout_s: float, recording_timeout_s: float | None,
+        batch_frames: int | None = None,
     ) -> None:
         if output not in ("opus", "pcm"):
             raise ValueError("output must be 'opus' or 'pcm'")
@@ -195,9 +196,10 @@ class LiveAudioStream:
             isinstance(batch_frames, bool) or not isinstance(batch_frames, int) or not (1 <= batch_frames <= 4)
         ):
             raise ValueError("batch_frames must be an integer between 1 and 4")
-        for value in (timeout_s, recording_timeout_s):
-            if not math.isfinite(value) or value <= 0:
-                raise ValueError("Live audio timeouts must be finite and positive")
+        if not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("Live audio timeouts must be finite and positive")
+        if recording_timeout_s is not None and (not math.isfinite(recording_timeout_s) or recording_timeout_s <= 0):
+            raise ValueError("Live audio timeouts must be finite and positive")
         self._client = client
         self._output = output
         self._timeout = timeout_s
@@ -213,7 +215,7 @@ class LiveAudioStream:
         self._error: Exception | None = None
         self._start: LiveAudioStart | None = None
         self._end: LiveAudioEnd | None = None
-        self._deadline = 0.0
+        self._deadline: float | None = None
         self._sample_offset = 0
         self._entered = False
         self._active = False
@@ -324,7 +326,7 @@ class LiveAudioStream:
             # A native decoder call cannot be cancelled. Join before releasing it.
             await asyncio.gather(task, return_exceptions=True)
             raise
-        if asyncio.get_running_loop().time() >= self._deadline:
+        if self._deadline is not None and asyncio.get_running_loop().time() >= self._deadline:
             raise TimeoutError("Live recording exceeded its time limit")
         for block in blocks:
             assert self._start is not None
@@ -369,13 +371,21 @@ class LiveAudioStream:
                 if stream._decoder is not None and stream._start.channels == 1:
                     from ._pcm import _OpusPcmDecoder
                     stream._decoder = _OpusPcmDecoder(channels=1)
-                stream._deadline = asyncio.get_running_loop().time() + stream._recording_timeout
+                stream._deadline = (
+                    asyncio.get_running_loop().time() + stream._recording_timeout
+                    if stream._recording_timeout is not None
+                    else None
+                )
                 stream._emit(stream._start)
                 while True:
-                    remaining = stream._deadline - asyncio.get_running_loop().time()
-                    if remaining <= 0:
-                        raise TimeoutError("Live recording exceeded its time limit")
-                    packet = await inbox.wait(min(5.0, remaining))
+                    if stream._deadline is not None:
+                        remaining = stream._deadline - asyncio.get_running_loop().time()
+                        if remaining <= 0:
+                            raise TimeoutError("Live recording exceeded its time limit")
+                        wait_s = min(5.0, remaining)
+                    else:
+                        wait_s = 5.0
+                    packet = await inbox.wait(wait_s)
                     # The core owns session, sequence, offset, size and END-counter validation.
                     if packet.command == AudioCommand.LIVE_DATA_BATCH:
                         if hasattr(validator, "accept_batch"):
@@ -437,7 +447,7 @@ def _accept_batch_fallback(validator: Any, body: bytes) -> list[Any]:
 
 def open_live_audio_stream(
     client: OpenZiloClient, *, output: Literal["opus", "pcm"] = "pcm",
-    queue_size: int = 64, timeout_s: float = 60.0, recording_timeout_s: float = 70.0,
+    queue_size: int = 64, timeout_s: float = 60.0, recording_timeout_s: float | None = None,
     batch_frames: int | None = None,
 ) -> LiveAudioStream:
     """Open one button-triggered recording as ordered START/frame/END events.
@@ -455,7 +465,7 @@ def open_live_audio_stream(
 async def receive_live_audio_file(
     client: OpenZiloClient, *, on_packet: Callable[[LiveAudioData], Any] | None = None,
     on_subscribed: Callable[[], Any] | None = None,
-    timeout_s: float = 60.0, recording_timeout_s: float = 70.0,
+    timeout_s: float = 60.0, recording_timeout_s: float | None = None,
     batch_frames: int | None = None,
 ) -> LiveAudioRecording:
     """Collect the verified Opus event stream into one complete OP2C recording.

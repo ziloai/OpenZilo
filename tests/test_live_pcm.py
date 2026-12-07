@@ -62,6 +62,29 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(peer.client._audio_owner)
         self.assertFalse(peer.client._callback_only)
 
+    async def test_default_subscription_batching_with_cached_capabilities(self):
+        legacy_peer = AudioPeer()
+        legacy_peer.client.capabilities = sdk.DeviceCapabilities(
+            source="device",
+            firmware_version="V2.001.0002.0001",
+            model="Open Zilo",
+            features=(sdk.FeatureVersion("live_audio", 1, 0),),
+        )
+        await sdk.set_live_audio_subscription(legacy_peer.client, True)
+        self.assertEqual(legacy_peer.commands[-1], (0x050D, b"\x01"))
+        await sdk.set_live_audio_subscription(legacy_peer.client, False)
+
+        v2_peer = AudioPeer()
+        v2_peer.client.capabilities = sdk.DeviceCapabilities(
+            source="device",
+            firmware_version="V2.001.0002.0003",
+            model="Open Zilo",
+            features=(sdk.FeatureVersion("live_audio", 1, 1), sdk.FeatureVersion("imu_calibration", 1, 0)),
+        )
+        await sdk.set_live_audio_subscription(v2_peer.client, True)
+        self.assertEqual(v2_peer.commands[-1], (0x050D, b"\x01\x04"))
+        await sdk.set_live_audio_subscription(v2_peer.client, False)
+
     async def test_cancel_during_subscription_cleans_up_before_entry_returns(self):
         peer = AudioPeer("cancel")
         enabling = asyncio.Event()

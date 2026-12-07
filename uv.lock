@@ -338,15 +338,15 @@ wheels = [
 
 [[package]]
 name = "libopenzilo"
-version = "0.2.2"
+version = "0.2.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/55/81/86d2a9f33339c991b2cb82ec7c28ddc7bcb5851dbc16b475c46762d92b3a/libopenzilo-0.2.2.tar.gz", hash = "sha256:ae93b75008ffb618492476b5b81bc6d2dbcdcbc8f6bf4dc96eddf1b80b6eec0c", size = 125409, upload-time = "2026-12-01T08:44:11.578Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d3/3d/b963ef26bbeae10b6bb7013026d2151b0f14e5a887a8a0bd0e0891500c53/libopenzilo-0.2.3.tar.gz", hash = "sha256:9b46e7de587c114b144f21707c45ea9bee9cecdcd6b95a6539179dfce4b692f5", size = 126224, upload-time = "2026-12-07T07:11:42.436Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5e/5b/6d5e664f900f9aea155c07b40d396d291a1e613cf664ae1b4a5bacbfa620/libopenzilo-0.2.2-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:112c3d31fc8609b491337b71bae1c505a294d78c95d6896675703d56ff2e62a8", size = 1670923, upload-time = "2026-12-01T08:44:04.789Z" },
-    { url = "https://files.pythonhosted.org/packages/13/9e/17fa13d6d24555415c0bcdbc66c8f3d9d042998fb217b06688e0ab970dc3/libopenzilo-0.2.2-py3-none-macosx_11_0_arm64.whl", hash = "sha256:57283a992e827723b36b97e2f8bcc971d5c06535f773bc951bf3bc9f12afb70e", size = 1584225, upload-time = "2026-12-01T08:44:06.313Z" },
-    { url = "https://files.pythonhosted.org/packages/9c/1b/17d9677d7e0c67dc8cdc3867f93466fbcb92658eca6e6e6cec969fc2b1de/libopenzilo-0.2.2-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:26ed9ee71fb87aaa0abc3fcfd64e618bcf228b22cf69aeb6f4acc634da21721d", size = 1691727, upload-time = "2026-12-01T08:44:07.617Z" },
-    { url = "https://files.pythonhosted.org/packages/98/c1/13b4cc6299faba38da4b4fd61993f4eb5a7292a0b2234349558c017707a3/libopenzilo-0.2.2-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:f6b4f4716c82741adcc01c0adf18093f325d97c0b2d15d883ba7cecdc2d73184", size = 1762789, upload-time = "2026-12-01T08:44:09.244Z" },
-    { url = "https://files.pythonhosted.org/packages/31/23/c8d2b9cf0ea01fa72050ab8b985629718490f12848f715a5fc80144e964b/libopenzilo-0.2.2-py3-none-win_amd64.whl", hash = "sha256:ec0e9698386b85fe5f34b94c77a2426c57bef4b03c2262a34992f521c5d1f4e5", size = 1707799, upload-time = "2026-12-01T08:44:10.442Z" },
+    { url = "https://files.pythonhosted.org/packages/c5/02/33711f23c50dae3581d69e974242056e1f0dd6137698cd7933a32bdf6df3/libopenzilo-0.2.3-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:9f2ed63d6b682711a2f7cfc0791a5c11c6d81e76c005094e19070b318130fa56", size = 1673546, upload-time = "2026-12-07T07:11:35.308Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/9a/519025e92b354e65f8b9ad7ec5a1d4c0483ecf0f725597947440fcd23395/libopenzilo-0.2.3-py3-none-macosx_11_0_arm64.whl", hash = "sha256:7cee8087eb7817486728e0b5d7b1e3b7b7789b8d872c7c1ef93599c713b04ac4", size = 1586816, upload-time = "2026-12-07T07:11:36.795Z" },
+    { url = "https://files.pythonhosted.org/packages/38/dd/376b23b6bd24d53e76603a3da803fcb30b4b2fa2d12fe41997140841b553/libopenzilo-0.2.3-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:9d3d7a2256a7f20eef04d761157a15e492ba32d71c7b0c81c208eb33603e4afe", size = 1694752, upload-time = "2026-12-07T07:11:38.542Z" },
+    { url = "https://files.pythonhosted.org/packages/1e/1c/4cd9eafe1629d0d35f23895b4cc452303f2dacd1482b808ab7805c821a7a/libopenzilo-0.2.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:476724d94948ec29e9fb36aaaf6497d86500d001567aa978ba134d23e53d0e05", size = 1765194, upload-time = "2026-12-07T07:11:39.801Z" },
+    { url = "https://files.pythonhosted.org/packages/ce/44/43136682086484303b4e028a55bdce6ad29ffb701f617c89b19ab1001a59/libopenzilo-0.2.3-py3-none-win_amd64.whl", hash = "sha256:8127d7b7ba6ce80e0ebdaac0efa4aee93d054a647ef4cd84798c6b487fdb87a3", size = 1710461, upload-time = "2026-12-07T07:11:40.991Z" },
 ]
 
 [[package]]
@@ -530,7 +530,7 @@ docs = [
 [package.metadata]
 requires-dist = [
     { name = "bleak", specifier = ">=0.21" },
-    { name = "libopenzilo", specifier = ">=0.2.2" },
+    { name = "libopenzilo", specifier = ">=0.2.3" },
 ]
 provides-extras = ["pcm"]
 
