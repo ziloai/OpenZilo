@@ -23,7 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "bleak>=0.21",
-    "libopenzilo>=0.2.2",
+    "libopenzilo>=0.2.3",
 ]
 
 [project.scripts]
