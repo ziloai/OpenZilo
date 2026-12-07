@@ -31,7 +31,9 @@ class FirmwareBundle:
             payload=self.payload, signing_key_id=self.signing_key_id)))
 
 
-def _pem(trusted_public_key: bytes | bytearray | memoryview | str) -> str:
+def _pem(trusted_public_key: bytes | bytearray | memoryview | str | None) -> str | None:
+    if trusted_public_key is None:
+        return None
     if isinstance(trusted_public_key, str):
         return trusted_public_key
     try:
@@ -40,8 +42,12 @@ def _pem(trusted_public_key: bytes | bytearray | memoryview | str) -> str:
         raise ValueError("Expected a trusted P-256 public key") from exc
 
 
-def inspect_firmware_bundle(bundle: bytes, *, trusted_public_key: bytes) -> FirmwareBundle:
-    """Verify a ZIP using an independently trusted PEM P-256 public key.
+def inspect_firmware_bundle(
+    bundle: bytes,
+    *,
+    trusted_public_key: bytes | None = None,
+) -> FirmwareBundle:
+    """Verify a ZIP using the built-in official public key or an explicit PEM P-256 override.
 
     The archive cannot supply its own trust anchor. Only the returned payload
     goes over BLE. Device compatibility remains an update-time check.

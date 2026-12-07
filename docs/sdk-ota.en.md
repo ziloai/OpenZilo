@@ -14,30 +14,29 @@ On macOS, the SDK's built-in BLE transport sends OTA data frames using GATT writ
 
 `update_firmware()` and `ota-update` update application firmware; inspect the installed command with `openzilo ota-update --help`. They do not update the bootloader. Use an official package listing your model and starting version. Back up recordings, stop recording, downloads and IMU reporting, and maintain power and connection. The update exclusively owns this connection until it finishes.
 
-Use the signed OTA ZIP supplied in the release instructions; examples call it `firmware.ota.zip`. Obtain the verification public key independently through a trusted channel. A key supplied inside a download is not a trust anchor.
+Use the signed OTA ZIP supplied in the release instructions; examples call it `firmware.ota.zip`. `libopenzilo` embeds the official production signing public key and verifies signatures automatically by default; pass `trusted_public_key` or `--public-key` only when overriding with a custom or test key.
 
 ```python
 from pathlib import Path
 
 bundle = Path("firmware.ota.zip").read_bytes()
-public_key = Path("trusted-signing-public.pem").read_bytes()
-metadata = sdk.inspect_firmware_bundle(bundle, trusted_public_key=public_key)
+metadata = sdk.inspect_firmware_bundle(bundle)
 print(metadata.version, metadata.model, metadata.board)
 async with sdk.OpenZiloClient(address=ADDRESS) as ring:
-    info = await sdk.update_firmware(ring, bundle, trusted_public_key=public_key)
+    info = await sdk.update_firmware(ring, bundle)
 ```
 
 Display all verified metadata offline, without connecting to a ring:
 
 ```bash
-openzilo ota-inspect firmware.ota.zip --public-key trusted-signing-public.pem
-# Add --json for machine-readable output.
+openzilo ota-inspect firmware.ota.zip
+# Add --json for machine-readable output, or --public-key trusted-signing-public.pem to override the built-in key.
 ```
 
 `inspect_firmware_bundle()` returns a `FirmwareBundle` whose `manifest` property is a fresh dictionary of all verified fields. Invalid signatures fail without a success marker. Successful inspection establishes package authenticity and integrity; device compatibility is checked before uploading.
 
 ```bash
-openzilo ota-update --address ADDRESS firmware.ota.zip --public-key trusted-signing-public.pem
+openzilo ota-update --address ADDRESS firmware.ota.zip
 ```
 
 Offline checks establish package authenticity and integrity. Before upload, the SDK checks model, hardware compatibility and source version; unknown compatibility information is rejected. An empty `source_versions` allows any starting version. Test bundles require `allow_test_firmware=True` or `--allow-test-firmware`. Device security policy may still reject installation; offline verification does not confirm installation.
@@ -47,7 +46,7 @@ OTA accepts only this signed ZIP format and rejects raw BIN input. The target ve
 | Argument | Meaning |
 | --- | --- |
 | `client` / `firmware` | Connected client and the complete package bytes. |
-| `trusted_public_key` | Trusted PEM P-256 public key bytes, required for ZIPs. |
+| `trusted_public_key=None` | Optional PEM P-256 public key bytes override; defaults to the official production key embedded in `libopenzilo`. |
 | `allow_test_firmware=False` | Explicitly permit test ZIPs. |
 | `progress=None` | Synchronous `(sent, total)` callback in bytes, for transfer progress only. Device resume requests may skip an already received prefix. |
 | `timeout_s=30.0` | Timeout for a single check, transfer or reconnection operation. |

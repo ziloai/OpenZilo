@@ -14,30 +14,29 @@
 
 `update_firmware()` 和 `ota-update` 提供应用固件升级；可通过 `openzilo ota-update --help` 检查当前安装的命令。它们只处理应用固件升级，不升级 bootloader。升级包需来自官方发布说明，并明确兼容设备型号和起始版本。升级前备份重要录音，停止录音、下载与 IMU 上报，保持电量和连接稳定；调用期间该连接由升级操作独占。
 
-使用发行说明提供的签名 OTA ZIP，以下示例文件名为 `firmware.ota.zip`。SDK 仅使用通过独立可信渠道取得的公钥，不能直接信任下载包附带的公钥。
+使用发行说明提供的签名 OTA ZIP，以下示例文件名为 `firmware.ota.zip`。`libopenzilo` 已内置官方生产签名公钥，默认自动验签，无需手动传入公钥；如需使用测试或自定义公钥，可通过 `trusted_public_key` / `--public-key` 显式覆盖。
 
 ```python
 from pathlib import Path
 
 bundle = Path("firmware.ota.zip").read_bytes()
-public_key = Path("trusted-signing-public.pem").read_bytes()
-metadata = sdk.inspect_firmware_bundle(bundle, trusted_public_key=public_key)
+metadata = sdk.inspect_firmware_bundle(bundle)
 print(metadata.version, metadata.model, metadata.board)
 async with sdk.OpenZiloClient(address=ADDRESS) as ring:
-    info = await sdk.update_firmware(ring, bundle, trusted_public_key=public_key)
+    info = await sdk.update_firmware(ring, bundle)
 ```
 
 离线展示全部已验证元数据，无需连接戒指：
 
 ```bash
-openzilo ota-inspect firmware.ota.zip --public-key trusted-signing-public.pem
-# 加上 --json 可供程序读取
+openzilo ota-inspect firmware.ota.zip
+# 加上 --json 可供程序读取；如需覆盖内置公钥可加 --public-key trusted-signing-public.pem
 ```
 
 `inspect_firmware_bundle()` 返回的 `FirmwareBundle.manifest` 是完整已验证清单的字典副本。验签失败时命令返回失败，不输出成功标记。验签通过说明来源和完整性有效；设备适配仍需在发送前检查。
 
 ```bash
-openzilo ota-update --address ADDRESS firmware.ota.zip --public-key trusted-signing-public.pem
+openzilo ota-update --address ADDRESS firmware.ota.zip
 ```
 
 离线检查确认升级包来源和完整性。发送前，SDK 核对设备型号、硬件兼容性和起始版本；无法确认适配信息时拒绝升级。`source_versions=[]` 表示不限制起始版本。测试包需显式传入 `allow_test_firmware=True` 或 `--allow-test-firmware`。设备仍可能因安全策略拒绝安装，离线验签不能代替安装结果确认。
@@ -47,7 +46,7 @@ OTA 接口只接受签名 ZIP，拒绝原始 BIN。目标版本和适配字段�
 | 参数 | 含义 |
 | --- | --- |
 | `client` / `firmware` | 已连接的客户端与完整升级包字节。 |
-| `trusted_public_key` | ZIP 必填的可信 PEM P-256 公钥字节。 |
+| `trusted_public_key=None` | 可选的 PEM P-256 公钥字节覆盖项；默认使用 `libopenzilo` 内置的官方生产公钥。 |
 | `allow_test_firmware=False` | 是否显式允许测试配置 ZIP。 |
 | `progress=None` | 同步回调 `(sent, total)`，单位字节；只反映传输进度。设备请求续传时可能跳过已接收的前缀。 |
 | `timeout_s=30.0` | 单次设备检查、传输或重连操作的超时。 |
