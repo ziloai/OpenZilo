@@ -2,6 +2,37 @@
 
 # 更新日志
 
+## 0.8.0 - 2026-12-07
+
+<a id="live-audio-batching-unlimited-duration-and-encoder-configuration"></a>
+
+### 实时音频合包、不限时长录音与编码器配置
+
+- 支持实时音频 v2 合包协商（`0x0520`），可通过可选参数 `batch_frames`（1–4）配置合包帧数，并在旧版固件上自动回退到 v1 协议。
+- 将 `open_live_audio_stream()` 与 `receive_live_audio_file()` 的 `recording_timeout_s` 默认值改为 `None`（不限录音时长），同时保留显式有限超时设置。
+- 新增可选 `AudioEncoderConfig`（`0x051C`/`0x051E`）及录音预设，在支持的固件上可配置语音 DTX 与编码器参数。
+
+<a id="imu-runtime-configuration-and-firmware-calibration-passthrough"></a>
+
+### IMU 运行时配置与固件校准透传
+
+- 新增可选 `ImuRuntimeConfig`，支持 3 轴低功耗及自定义 IMU 采样模式。
+- `open_calibrated_imu_stream()` 自动检测固件声明的 `imu_calibration` 能力，在已启用固件校准的设备上直接透传设备校准数据，避免本机二次校准（`applied_components=()`）。
+
+<a id="built-in-official-ota-verification-key-and-core-dependency"></a>
+
+### 内置官方 OTA 验签公钥与核心依赖升级
+
+- 将最低 `libopenzilo` 依赖版本升级至 `>=0.2.3`。
+- `inspect_firmware_bundle()` 与 `update_firmware()` 的 `trusted_public_key` 默认为 `None`，自动使用内置官方 P-256 公钥验签官方固件包，并继续支持显式传入 PEM 公钥覆盖。
+
+<a id="cli-connect-host-and-examples"></a>
+
+### CLI、Connect 宿主与示例
+
+- 为 CLI 与交互式 Shell 新增终端配色和排版输出，并加固 `ConnectHost` 的订阅事件队列与实时音频校验器锁机制。
+- 更新现有示例，新增 3 轴低功耗 IMU、语音 DTX 录音、设备事件与设备日志示例。
+
 ## 0.7.0 - 2026-12-01
 
 <a id="shared-native-core-and-codecs"></a>
