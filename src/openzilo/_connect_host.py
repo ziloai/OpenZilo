@@ -102,18 +102,28 @@ class _ImuLease:
 
 
 @dataclass
+class _QueuedEvent:
+    topic: str
+    data: dict[str, Any]
+    subscription: object
+    epoch: int | None
+    owner: _ControlOwner | None
+
+
+@dataclass
 class _ClientSession:
     client_id: str
     writer: asyncio.StreamWriter
     client_name: str
     granted_scopes: set[str]
-    subscribed_topics: set[str]
-    event_queue: asyncio.Queue[tuple[str, dict[str, Any]]]
+    subscribed_topics: dict[str, object]
+    event_queue: asyncio.Queue[_QueuedEvent]
     write_lock: asyncio.Lock
     active_ops: dict[str, asyncio.Task[Any]]
     op_permissions: dict[str, str]
     closed: bool = False
     event_task: asyncio.Task[Any] | None = None
+    live_revision: int = 0
 
 
 def _to_native_info(info: SystemInfo | native.DeviceInfo) -> native.DeviceInfo:
@@ -226,7 +236,8 @@ class ConnectHost:
         self._expected_identity: str | None = None
         self._ring: OpenZiloClient | None = None
         self._ring_lock = asyncio.Lock()
-        self._live_validator = native.LiveValidator()
+        self._live_lock = asyncio.Lock()
+        self._live_validator: native.LiveValidator | None = None
         self._handlers_attached: list[tuple[int, Callable[[Packet], None]]] = []
 
         self._clients: dict[str, _ClientSession] = {}
@@ -294,14 +305,18 @@ class ConnectHost:
             if "status" in session.subscribed_topics and "info" in session.granted_scopes:
                 self._enqueue_event(session, "status", self._status_payload(session))
 
-    def _enqueue_event(self, session: _ClientSession, topic: str, data: dict[str, Any]) -> None:
-        if session.closed:
+    def _enqueue_event(
+        self, session: _ClientSession, topic: str, data: dict[str, Any], *, epoch: int | None = None,
+    ) -> None:
+        subscription = session.subscribed_topics.get(topic)
+        if session.closed or subscription is None:
             return
+        owner = self._controls.get(topic) if topic in ("audio", "live") else None
         try:
-            session.event_queue.put_nowait((topic, data))
+            session.event_queue.put_nowait(_QueuedEvent(topic, data, subscription, epoch, owner))
         except asyncio.QueueFull:
             _logger.warning("Connect client %s event queue overflow; unsubscribing", session.client_id)
-            self._unsubscribe_session(session, release_streams=True)
+            self._replace_subscriptions(session, set(), unsubscribe=True)
 
     async def connect_ring(self, address: str | None = None) -> None:
         target = address or self.address
@@ -321,7 +336,7 @@ class ConnectHost:
             try:
                 await client.connect()
                 self._ring = client
-                self._live_validator = native.LiveValidator()
+                self._live_validator = None
                 self._attach_handlers(client, epoch)
                 enable_time_sync(client)
                 info = _to_native_info(await get_system_info(client))
@@ -355,6 +370,7 @@ class ConnectHost:
         self._epoch += 1
         ring = self._ring
         self._ring = None
+        self._live_validator = None
         if ring is not None:
             for cmd, handler in self._handlers_attached:
                 try:
@@ -407,10 +423,23 @@ class ConnectHost:
             if physical is not None:
                 self._write_physical_imu_fields(base_event, physical)
         elif topic == "live":
+            owner = self._controls.get("live")
+            if owner is None or not self._owns_event("live", owner.client_id):
+                return
+            listener = self._clients.get(owner.client_id)
+            if listener is None or listener.closed or "live" not in listener.subscribed_topics:
+                return
+            if packet.command == 0x050F and self._live_validator is None:
+                self._live_validator = native.LiveValidator()
+            if self._live_validator is None:
+                return
             try:
                 live_event = self._live_validator.accept(native_packet(packet))
+                if live_event.is_end():
+                    self._live_validator = None
                 base_event = {"apiVersion": API_VERSION, **_live_event_to_payload(live_event)}
             except Exception:
+                self._live_validator = None
                 base_event = {"apiVersion": API_VERSION, "type": "interrupted"}
             physical = None
         else:
@@ -434,7 +463,7 @@ class ConnectHost:
             outbound = dict(base_event)
             if topic == "imu" and physical is not None:
                 self._attach_client_attitude(outbound, session.client_id, physical)
-            self._enqueue_event(session, topic, outbound)
+            self._enqueue_event(session, topic, outbound, epoch=epoch)
 
     def _decode_physical_imu(self, raw_body: bytes, epoch: int) -> native.PhysicalImuBatch | None:
         state = self._active_imu
@@ -530,7 +559,10 @@ class ConnectHost:
         if topic not in ("audio", "live"):
             return True
         owner = self._controls.get(topic)
-        return owner is not None and owner.epoch == self._epoch and owner.client_id == client_id
+        return (
+            owner is not None and owner.epoch == self._epoch and owner.client_id == client_id
+            and topic not in self._releasing
+        )
 
     def _check_control_owner(self, resource: str, client_id: str) -> None:
         owner = self._controls.get(resource)
@@ -564,6 +596,8 @@ class ConnectHost:
     def _drop_control(self, resource: str, owner: _ControlOwner | None) -> None:
         if owner is None or self._controls.get(resource) is not owner:
             return
+        if resource == "live":
+            self._live_validator = None
         self._controls.pop(resource, None)
         self._releasing.discard(resource)
 
@@ -571,6 +605,8 @@ class ConnectHost:
         if owner is None or self._controls.get(resource) is not owner or resource in self._releasing:
             return
         self._releasing.add(resource)
+        if resource == "live":
+            self._live_validator = None
         self._spawn(self._release_control_async(resource, owner))
 
     async def _release_control_async(self, resource: str, owner: _ControlOwner) -> None:
@@ -579,8 +615,6 @@ class ConnectHost:
             async def _stop_control() -> bool:
                 if resource == "imu":
                     pkt = await self._send_device_request(native.DeviceRequest.STOP_IMU(), owner.epoch)
-                elif resource == "live":
-                    pkt = await self._send_device_request(native.DeviceRequest.LIVE_SUBSCRIBE(False), owner.epoch)
                 elif resource == "audio":
                     if owner.file_index is None:
                         raise RuntimeError("Missing extraction identity")
@@ -602,7 +636,14 @@ class ConnectHost:
                 return len(pkt.body) >= 2 and pkt.body[0] == 0 and pkt.body[1] == 0
 
             try:
-                stopped = await asyncio.wait_for(_stop_control(), timeout=3.0)
+                if resource == "live":
+                    async with self._live_lock:
+                        if self._controls.get(resource) is not owner or owner.epoch != self._epoch:
+                            return
+                        await self._request_live_subscription(False, owner.epoch, timeout_s=3.0)
+                        stopped = True
+                else:
+                    stopped = await asyncio.wait_for(_stop_control(), timeout=3.0)
             except Exception:
                 stopped = False
             if not stopped:
@@ -612,7 +653,43 @@ class ConnectHost:
                     pass
         finally:
             self._drop_control(resource, owner)
-            self._releasing.discard(resource)
+
+    async def _request_live_subscription(self, enabled: bool, epoch: int, *, timeout_s: float = 10.0) -> Packet:
+        packet = await self._send_device_request(
+            native.DeviceRequest.LIVE_SUBSCRIBE(enabled), epoch, timeout_s=timeout_s,
+        )
+        if epoch != self._epoch:
+            raise RuntimeError("Ring connection changed")
+        if len(packet.body) >= 2:
+            code = int.from_bytes(packet.body[:2], "big")
+            if code:
+                raise _DeviceRejected(code, packet.command, packet.body)
+        if native.parse_live_subscription(packet.body) != enabled:
+            raise RuntimeError("Live subscription response does not match request")
+        return packet
+
+    async def _perform_live_subscription(
+        self, session: _ClientSession, enabled: bool, request_id: str, epoch: int, revision: int,
+    ) -> dict[str, Any]:
+        async with self._live_lock:
+            if session.closed or revision != session.live_revision:
+                raise RuntimeError("Live subscription changed")
+            if epoch != self._epoch:
+                raise RuntimeError("Ring connection changed")
+            self._check_control_owner("live", session.client_id)
+            owner = self._controls.get("live")
+            if enabled:
+                owner = self._claim_control("live", session.client_id, "audio", request_id, epoch)
+            try:
+                packet = await self._request_live_subscription(enabled, epoch)
+            except BaseException:
+                self._lose_control("live", owner)
+                raise
+            if not enabled:
+                self._drop_control("live", owner)
+            elif "live" in self._releasing:
+                raise RuntimeError("Live subscription changed")
+            return {"command": int(packet.command), "body": encode_bytes(packet.body)}
 
     async def _send_device_request(
         self,
@@ -643,6 +720,8 @@ class ConnectHost:
                 state = self._active_imu
             else:
                 packet = await self._send_device_request(native.DeviceRequest.START_IMU(), epoch)
+                if epoch != self._epoch:
+                    raise RuntimeError("Ring connection changed")
                 if len(packet.body) >= 2:
                     code = int.from_bytes(packet.body[:2], "big")
                     if code != 0:
@@ -680,8 +759,14 @@ class ConnectHost:
         operation: str,
         args: dict[str, Any],
         request_id: str,
+        live_revision: int,
     ) -> dict[str, Any]:
         epoch = self._epoch
+
+        if operation == "live.subscribe":
+            return await self._perform_live_subscription(
+                session, _require_bool(args, "enabled"), request_id, epoch, live_revision,
+            )
 
         if operation == "system.info":
             ring = self._ring
@@ -879,9 +964,7 @@ class ConnectHost:
                 if active_audio.file_index != _require_uint(args, "fileIndex"):
                     raise ValueError("End the current extraction before selecting another file")
 
-        starts_control = operation in ("recording.start", "audio.info", "audio.quick", "audio.read") or (
-            operation == "live.subscribe" and _require_bool(args, "enabled")
-        )
+        starts_control = operation in ("recording.start", "audio.info", "audio.quick", "audio.read")
         owner: _ControlOwner | None = None
         if starts_control and resource is not None:
             file_index = _require_uint(args, "fileIndex") if resource == "audio" else None
@@ -905,9 +988,7 @@ class ConnectHost:
                     self._lose_control(resource, owner)
                 raise _DeviceRejected(code, packet.command, packet.body)
 
-        if operation in ("recording.stop", "audio.end") or (
-            operation == "live.subscribe" and not _require_bool(args, "enabled")
-        ):
+        if operation in ("recording.stop", "audio.end"):
             if resource is not None:
                 self._drop_control(resource, owner)
 
@@ -940,8 +1021,6 @@ class ConnectHost:
     def _operation_resource(operation: str) -> str | None:
         if operation in ("recording.start", "recording.stop", "recording.configure"):
             return "recording"
-        if operation == "live.subscribe":
-            return "live"
         if operation in ("audio.info", "audio.quick", "audio.read", "audio.end", "audio.clear"):
             return "audio"
         return None
@@ -967,8 +1046,6 @@ class ConnectHost:
             if not confirmed:
                 raise ValueError("Deleting recordings requires confirmed=true")
             return native.DeviceRequest.CLEAR_AUDIO(True)
-        if operation == "live.subscribe":
-            return native.DeviceRequest.LIVE_SUBSCRIBE(_require_bool(args, "enabled"))
         if operation == "recording.config":
             return native.DeviceRequest.GET_RECORDING_CONFIG()
         if operation == "recording.configure":
@@ -1007,18 +1084,33 @@ class ConnectHost:
             )
         raise ValueError(f"Unknown operation: {operation}")
 
-    async def _send_json(self, session: _ClientSession, payload: dict[str, Any]) -> None:
+    async def _send_json(
+        self, session: _ClientSession, payload: dict[str, Any], *, event: _QueuedEvent | None = None,
+    ) -> None:
         if session.closed:
             return
         line = (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
         async with session.write_lock:
             if session.closed:
                 return
+            if event is not None and (
+                session.subscribed_topics.get(event.topic) is not event.subscription
+                or topic_scope(event.topic) not in session.granted_scopes
+                or (event.epoch is not None and event.epoch != self._epoch)
+                or (
+                    event.owner is not None and (
+                        self._controls.get(event.topic) is not event.owner
+                        or event.topic in self._releasing
+                    )
+                )
+            ):
+                return
             try:
                 session.writer.write(line)
                 await session.writer.drain()
             except Exception:
                 session.closed = True
+                session.writer.close()
 
     async def _send_result(self, session: _ClientSession, request_id: str, result: dict[str, Any]) -> None:
         await self._send_json(session, {"type": "result", "requestId": request_id, "result": result})
@@ -1026,40 +1118,42 @@ class ConnectHost:
     async def _event_sender_loop(self, session: _ClientSession) -> None:
         try:
             while not session.closed:
-                topic, data = await session.event_queue.get()
-                if topic not in session.subscribed_topics:
-                    continue
-                if topic_scope(topic) not in session.granted_scopes:
-                    continue
-                if not self._owns_event(topic, session.client_id):
-                    continue
-                await self._send_json(session, {"type": "event", "topic": topic, "data": data})
+                event = await session.event_queue.get()
+                await self._send_json(
+                    session, {"type": "event", "topic": event.topic, "data": event.data}, event=event,
+                )
         except asyncio.CancelledError:
             pass
         except Exception:
             pass
 
-    def _unsubscribe_session(self, session: _ClientSession, *, release_streams: bool = True) -> None:
-        had_imu = "imu" in session.subscribed_topics
-        session.subscribed_topics.clear()
-        while not session.event_queue.empty():
-            try:
-                session.event_queue.get_nowait()
-            except asyncio.QueueEmpty:
-                break
-        if release_streams:
+    def _replace_subscriptions(
+        self, session: _ClientSession, selected: set[str], *, unsubscribe: bool = False,
+    ) -> None:
+        topics = session.subscribed_topics
+        removed = topics.keys() - selected
+        for topic in removed:
+            del topics[topic]
+        for topic in selected - topics.keys():
+            topics[topic] = object()
+        if removed:
+            for _ in range(session.event_queue.qsize()):
+                event = session.event_queue.get_nowait()
+                if event.topic in topics:
+                    session.event_queue.put_nowait(event)
+        if unsubscribe or "live" in removed:
+            session.live_revision += 1
             live_owner = self._controls.get("live")
             if live_owner is not None and live_owner.client_id == session.client_id:
                 self._lose_control("live", live_owner)
-            if had_imu:
-                self._attitude_estimators.pop(session.client_id, None)
-                self._spawn(self._release_imu_lease(session.client_id))
+        if "imu" in removed:
+            self._attitude_estimators.pop(session.client_id, None)
+            self._spawn(self._release_imu_lease(session.client_id))
 
     async def _close_session(self, session: _ClientSession) -> None:
-        if session.closed:
+        if self._clients.pop(session.client_id, None) is None:
             return
         session.closed = True
-        self._clients.pop(session.client_id, None)
         for task in list(session.active_ops.values()):
             task.cancel()
         session.active_ops.clear()
@@ -1143,8 +1237,7 @@ class ConnectHost:
                     self._require_access(session, topic_scope(topic))
                 if not session.subscribed_topics and self._total_subscriptions() >= MAX_SUBSCRIPTIONS_TOTAL:
                     raise RuntimeError("Too many listeners")
-                self._unsubscribe_session(session, release_streams=False)
-                session.subscribed_topics = selected
+                self._replace_subscriptions(session, selected)
                 await self._send_result(session, request_id, {
                     "ok": True,
                     "apiVersion": API_VERSION,
@@ -1159,7 +1252,7 @@ class ConnectHost:
             return
 
         if method == "unsubscribe":
-            self._unsubscribe_session(session, release_streams=True)
+            self._replace_subscriptions(session, set(), unsubscribe=True)
             await self._send_result(session, request_id, {"ok": True, "apiVersion": API_VERSION})
             return
 
@@ -1212,6 +1305,8 @@ class ConnectHost:
                 await self._send_result(session, request_id, self._error_bundle("operation_failed", str(exc)))
                 return
 
+            live_revision = session.live_revision
+
             async def _run_op() -> None:
                 timeout_s = 600.0 if operation == "firmware.upgrade" else (
                     max(30.0, (int(args.get("durationMs", 3000)) / 1000.0) + 15.0)
@@ -1221,7 +1316,7 @@ class ConnectHost:
                 try:
                     self._require_access(session, permission)
                     payload = await asyncio.wait_for(
-                        self._perform_operation(session, operation, dict(args), request_id),
+                        self._perform_operation(session, operation, dict(args), request_id, live_revision),
                         timeout=timeout_s,
                     )
                     payload["ok"] = True
@@ -1289,7 +1384,7 @@ class ConnectHost:
             writer=writer,
             client_name=f"client-{client_id[:8]}",
             granted_scopes=initial_scopes,
-            subscribed_topics=set(),
+            subscribed_topics={},
             event_queue=asyncio.Queue(maxsize=EVENT_QUEUE_SIZE),
             write_lock=asyncio.Lock(),
             active_ops={},

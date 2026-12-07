@@ -14,6 +14,7 @@ import sys
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from . import _cli_ui as ui
 from ._core import native
 from ._cli_calibration import cmd_imu_calibration
 from ._connect_host import ConnectHost
@@ -83,20 +84,21 @@ def positive_seconds(value: str) -> float:
 async def cmd_device(args: argparse.Namespace) -> None:
     if args.action == "forget":
         config_path().unlink(missing_ok=True)
-        print("Saved device removed. OPENZILO_ADDRESS, if set, still applies.")
+        print(ui.success_line("Saved device removed. OPENZILO_ADDRESS, if set, still applies."))
     elif args.action == "show":
         address = os.environ.get("OPENZILO_ADDRESS") or load_address()
-        print(f"device: {address or '(none; run openzilo device use)'}")
-        print(f"config: {config_path()}")
+        print(ui.kv("device", ui.accent(address) if address else ui.muted("(none; run openzilo device use)"), key_width=10))
+        print(ui.kv("config", config_path(), key_width=10))
     else:
         address = args.address
         if address is None:
-            print("Scanning for rings...", flush=True)
+            print(ui.info_line("Scanning for rings...", stream=sys.stdout), flush=True)
             devices = await scan_rings(timeout_s=args.timeout)
             if not devices:
                 raise ValueError("No rings found; wake the ring and run 'device use' again")
             for index, device in enumerate(devices, 1):
-                print(f"{index}. {device.name or 'Ring'}  {device.address}  RSSI={device.rssi}")
+                label = ui.accent(device.name or "Ring")
+                print(f"  {ui.bold(f'{index}.')} {label}  {ui.muted(device.address)}  RSSI={ui.rssi_text(device.rssi)}")
             choice = input("Select device number (Enter to cancel): ")
             if not choice.strip():
                 return
@@ -104,18 +106,23 @@ async def cmd_device(args: argparse.Namespace) -> None:
                 raise ValueError("Invalid device number; no device saved")
             address = devices[int(choice) - 1].address
         save_address(address)
-        print(f"Saved default device: {address.strip()}")
+        print(ui.success_line(f"Saved default device: {ui.accent(address.strip())}"))
 
 
 async def cmd_shell(args: argparse.Namespace) -> None:
-    print("OpenZilo shell: help lists commands; exit closes the shell. Device commands connect and disconnect automatically.")
-    print("Common commands: info | audio-config | audio-record recording.wav --seconds 5 | audio-status")
+    print(ui.banner(
+        f"OpenZilo Interactive Shell  (v{__version__})",
+        "Type 'help' to list commands, 'exit' to quit. Device commands auto-connect.",
+    ))
+    print(ui.muted("Common: info | rssi | audio-record out.wav --seconds 5 | sensor-stream"))
     parser = build_parser()
+    shell_color_mode = ui.get_color_mode()
     while True:
+        ui.set_color_mode(shell_color_mode)
         try:
             # No BLE session is active at the prompt. Read on the main thread so
             # Ctrl+C cannot strand an input worker during asyncio shutdown.
-            line = input("openzilo> ")
+            line = input(ui.accent("openzilo> "))
         except EOFError:
             return
         try:
@@ -129,16 +136,19 @@ async def cmd_shell(args: argparse.Namespace) -> None:
                 continue
             command = parser.parse_args(words)
             if command.func is cmd_shell:
-                print("Already in the interactive shell.")
+                print(ui.muted("Already in the interactive shell."))
                 continue
-            await dispatch(command, fallback_address=args.address)
+            try:
+                await dispatch(command, fallback_address=args.address)
+            finally:
+                ui.set_color_mode(shell_color_mode)
         except SystemExit as exc:
             # argparse help and invalid commands must not terminate the shell.
             if isinstance(exc.code, str):
                 print(exc.code, file=sys.stderr)
             continue
         except (OpenZiloError, OSError, ValueError, RuntimeError, EOFError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            print(ui.error_line(exc), file=sys.stderr)
 
 
 async def cmd_sensor_stream(args: argparse.Namespace) -> None:
@@ -218,14 +228,17 @@ async def cmd_scan(args: argparse.Namespace) -> None:
         for device in devices:
             if seen.get(device.address) != device:
                 name = device.name or "Ring (name pending)"
-                print(f"name={name!r} address={device.address} rssi={device.rssi} "
-                      f"matched_service={device.matched_service}", flush=True)
+                print(
+                    f"name={ui.accent(repr(name))} address={ui.bold(device.address)} "
+                    f"rssi={ui.rssi_text(device.rssi)} matched_service={device.matched_service}",
+                    flush=True,
+                )
                 seen[device.address] = device
 
     devices = await scan_rings(address=args.address, timeout_s=args.timeout,
                                on_devices_changed=changed)
     if not devices:
-        print("No matching devices found.")
+        print(ui.warn_line("No matching devices found.", stream=sys.stdout))
 
 
 async def cmd_connect(args: argparse.Namespace) -> None:
@@ -233,7 +246,7 @@ async def cmd_connect(args: argparse.Namespace) -> None:
                                 connect_timeout_s=args.connect_timeout,
                               allow_unverified_features=getattr(args, "allow_unverified_features", False))
     try:
-        print(f"connected: {client.is_connected}")
+        print(ui.success_line(f"connected: {client.is_connected}"))
     finally:
         await client.disconnect()
 
@@ -256,7 +269,7 @@ async def cmd_rssi(args: argparse.Namespace) -> None:
                               connect_timeout_s=args.connect_timeout,
                               allow_unverified_features=args.allow_unverified_features) as client:
         rssi = await get_connection_rssi(client, timeout_s=args.timeout)
-    print(f"{rssi} dBm")
+    print(ui.rssi_text(rssi))
 
 
 async def cmd_info(args: argparse.Namespace) -> None:
@@ -266,15 +279,16 @@ async def cmd_info(args: argparse.Namespace) -> None:
         enable_time_sync(client)
         info = await get_system_info(client)
 
-    print(f"firmware_version: {info.firmware_version}")
-    print(f"system_time: {info.system_time}")
-    print(f"audio_storage_total: {info.audio_storage_total}")
-    print(f"audio_storage_available: {info.audio_storage_available}")
-    print(f"battery_percent: {info.battery_percent}")
-    print(f"battery_charging: {info.battery_charging}")
-    print(f"sn: {info.sn}")
-    print(f"cpuid: {info.cpuid}")
-    print(f"model: {info.model}")
+    print(ui.banner(f"{info.model}  •  Device Info", f"Address: {args.address}"))
+    print(ui.kv("firmware_version", ui.accent(info.firmware_version)))
+    print(ui.kv("system_time", info.system_time))
+    print(ui.kv("audio_storage_total", f"{info.audio_storage_total} ({ui.format_bytes(info.audio_storage_total)})"))
+    print(ui.kv("audio_storage_available", f"{info.audio_storage_available} ({ui.format_bytes(info.audio_storage_available)})"))
+    print(ui.kv("battery_percent", ui.battery_text(info.battery_percent, info.battery_charging)))
+    print(ui.kv("battery_charging", info.battery_charging))
+    print(ui.kv("sn", info.sn if info.sn != "unknown" else ui.warn(info.sn)))
+    print(ui.kv("cpuid", ui.bold(info.cpuid)))
+    print(ui.kv("model", info.model))
 
 
 async def cmd_time_sync(args: argparse.Namespace) -> None:
@@ -450,32 +464,34 @@ def _print_firmware_bundle(bundle: FirmwareBundle, *, json_output: bool = False)
     if json_output:
         print(json.dumps({"signature_verified": True, "manifest": manifest}, ensure_ascii=False, indent=2))
         return
-    print("signature: verified")
+    print(f"{ui.muted('signature:')} {ui.ok('verified')}")
     for name, value in manifest.items():
         if name == "payload":
             for field, item in value.items():
-                print(f"payload.{field}: {item}")
+                print(f"{ui.muted(f'payload.{field}:')} {item}")
         elif name == "source_versions":
-            print(f"source_versions: {', '.join(value) if value else 'any'}")
+            print(f"{ui.muted('source_versions:')} {', '.join(value) if value else 'any'}")
         else:
-            print(f"{name}: {value}")
+            rendered = ui.accent(value) if name == "version" else value
+            print(f"{ui.muted(f'{name}:')} {rendered}")
 
 
 async def cmd_ota_inspect(args: argparse.Namespace) -> None:
+    public_key = args.public_key.read_bytes() if args.public_key is not None else None
     bundle = inspect_firmware_bundle(args.firmware.read_bytes(),
-                                     trusted_public_key=args.public_key.read_bytes())
+                                     trusted_public_key=public_key)
     _print_firmware_bundle(bundle, json_output=args.json)
 
 
 async def cmd_ota_update(args: argparse.Namespace) -> None:
     # Reject corrupt or invalid input before opening a BLE session.
     data = args.firmware.read_bytes()
-    public_key = args.public_key.read_bytes()
+    public_key = args.public_key.read_bytes() if args.public_key is not None else None
     bundle = inspect_firmware_bundle(data, trusted_public_key=public_key)
     if bundle.profile == "test" and not args.allow_test_firmware:
         raise ValueError("Test firmware requires --allow-test-firmware")
     _print_firmware_bundle(bundle)
-    print("OTA transfer progress is not installation confirmation; keep the ring nearby.")
+    print(ui.warn_line("OTA transfer progress is not installation confirmation; keep the ring nearby.", stream=sys.stdout))
     async with OpenZiloClient(address=args.address, scan_timeout_s=args.scan_timeout,
                               connect_timeout_s=args.connect_timeout,
                               allow_unverified_features=getattr(args, "allow_unverified_features", False)) as client:
@@ -487,7 +503,7 @@ async def cmd_ota_update(args: argparse.Namespace) -> None:
             timeout_s=args.timeout, total_timeout_s=args.total_timeout,
             reboot_timeout_s=args.reboot_timeout,
         )
-    print(f"Firmware update verified after reboot: {info.firmware_version}")
+    print(ui.success_line(f"Firmware update verified after reboot: {ui.accent(info.firmware_version)}"))
 
 
 async def cmd_audio_decode(args: argparse.Namespace) -> None:
@@ -613,6 +629,17 @@ def build_parser() -> argparse.ArgumentParser:
         epilog="Quick start: scan → device use ADDRESS → info → shell. See docs/cli.zh-CN.md.",
     )
     parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "--color",
+        choices=("auto", "always", "never"),
+        default=None,
+        help="Control ANSI terminal colors (default: auto; respects NO_COLOR/FORCE_COLOR).",
+    )
+    parser.add_argument(
+        "--no-color",
+        action="store_true",
+        help="Disable ANSI terminal colors (alias for --color never).",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     device = subparsers.add_parser("device", help="Select, show or forget the default ring.")
@@ -742,7 +769,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     inspect = subparsers.add_parser("ota-inspect", help="Verify a firmware ZIP and display all metadata without BLE.")
     inspect.add_argument("firmware", type=Path)
-    inspect.add_argument("--public-key", type=Path, required=True, help="Independently trusted PEM P-256 public key.")
+    inspect.add_argument("--public-key", type=Path, default=None, help="Optional PEM P-256 public key override (defaults to built-in official key).")
     inspect.add_argument("--json", action="store_true", help="Print verified metadata as JSON.")
     inspect.set_defaults(func=cmd_ota_inspect)
 
@@ -751,7 +778,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     add_connection_args(ota)
     ota.add_argument("firmware", type=Path, help="Signed APP OTA ZIP containing verified release metadata.")
-    ota.add_argument("--public-key", type=Path, required=True, help="Independently trusted PEM P-256 public key for ZIPs.")
+    ota.add_argument("--public-key", type=Path, default=None, help="Optional PEM P-256 public key override (defaults to built-in official key).")
     ota.add_argument("--allow-test-firmware", action="store_true", help="Permit signed test-profile firmware.")
     ota.add_argument("--timeout", type=float, default=30.0, help="Per-operation timeout in seconds.")
     ota.add_argument("--total-timeout", type=float, default=600.0, help="Overall transfer time limit.")
@@ -830,6 +857,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 async def dispatch(args: argparse.Namespace, *, fallback_address: str | None = None) -> None:
+    if getattr(args, "no_color", False):
+        ui.set_color_mode("never")
+    elif getattr(args, "color", None) is not None:
+        ui.set_color_mode(args.color)
     if getattr(args, "needs_device", False):
         args.address = args.address or fallback_address or os.environ.get("OPENZILO_ADDRESS") or load_address()
         if not args.address or not args.address.strip():
@@ -841,6 +872,7 @@ async def main() -> None:
     parser = build_parser()
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    ui.set_color_mode("auto")
     await dispatch(args)
 
 
@@ -848,8 +880,8 @@ def run() -> None:
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("Interrupted.", file=sys.stderr)
+        print(ui.warn_line("Interrupted."), file=sys.stderr)
         raise SystemExit(130) from None
     except (OpenZiloError, OSError, ValueError, RuntimeError, EOFError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(ui.error_line(exc), file=sys.stderr)
         raise SystemExit(1) from None

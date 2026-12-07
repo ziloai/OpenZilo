@@ -390,6 +390,23 @@ class ConnectHostEndToEndTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(ev_frame, LiveAudioFrame(session_id=7, sequence=0, data=opus))
             self.assertEqual(ev_end, LiveAudioEnded(session_id=7, byte_count=len(opus)))
 
+            # Second consecutive push-to-talk session on the same subscription succeeds
+            self.fake_ring.emit(0x050F, struct.pack(">IIIIHBB", 8, 0, 1_700_000_005, 0, 16000, 2, 3))
+            self.fake_ring.emit(0x0510, struct.pack(">IIIH", 8, 0, 0, len(opus)) + opus)
+            self.fake_ring.emit(0x0511, struct.pack(">HIIIII", 0, 8, 0, len(opus), len(opus), 0))
+            self.assertEqual(
+                (await asyncio.wait_for(anext(c1.events), timeout=2.0)).live_audio(),
+                LiveAudioStarted(session_id=8, sample_rate=16000, channels=2),
+            )
+            self.assertEqual(
+                (await asyncio.wait_for(anext(c1.events), timeout=2.0)).live_audio(),
+                LiveAudioFrame(session_id=8, sequence=0, data=opus),
+            )
+            self.assertEqual(
+                (await asyncio.wait_for(anext(c1.events), timeout=2.0)).live_audio(),
+                LiveAudioEnded(session_id=8, byte_count=len(opus)),
+            )
+
             # Closing c1 releases live control and sends LiveSubscribe(False)
             await c1.close()
             await asyncio.sleep(0.05)
