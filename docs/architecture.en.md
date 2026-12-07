@@ -48,7 +48,7 @@ magic:"OP2C" | version:u16=1 | channels:u16=1 or 2 | sample_rate:u16=16000 | fra
 ...
 ```
 
-Each Opus packet carries 20 ms at 16 kHz with the header's channels, in 1–100 bytes. A recording has at most 3000 packets (60 seconds), without trailing padding or terminators.
+Each Opus packet carries 20 ms at 16 kHz with the header's channels, in 1–100 bytes, without trailing padding or terminators.
 
 Join `0x0505.data` by `frame_offset`. The file data excludes device file-management metadata; `AudioFileInfo.data_size` is its byte count. For Speex, data starts with the first length field. SDK `.bin` output preserves the original format for later decoding.
 

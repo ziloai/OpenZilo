@@ -146,7 +146,7 @@ class CalibratedImuStream:
             raise TransportError('Connection changed while receiving IMU data')
         if self.profile is not None:
             return self.profile.apply(batch, self.config)
-        return apply_imu_calibration(batch, self.config, self.calibration)
+        return apply_imu_calibration(batch, self.config, self.calibration, accel=False, gyro=False)
 
 
 @asynccontextmanager

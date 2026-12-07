@@ -131,6 +131,19 @@ class StreamTests(unittest.IsolatedAsyncioTestCase):
                 raise asyncio.CancelledError
         self.stop.assert_awaited_once()
 
+    async def test_firmware_calibrated_capability_uses_identity_passthrough(self):
+        self.client.capabilities = sdk.DeviceCapabilities(
+            source='device',
+            firmware_version='V2.001.0002.0003',
+            model='Open Zilo',
+            features=(sdk.FeatureVersion('imu', 2, 0), sdk.FeatureVersion('imu_calibration', 1, 0)),
+        )
+        async with sdk.open_calibrated_imu_stream(self.client) as stream:
+            self.assertIsNone(stream.profile)
+            batch = await anext(stream)
+            self.assertEqual(batch.applied_components, ())
+        self.stop.assert_awaited_once()
+
 class SoftwareStreamCliTests(unittest.IsolatedAsyncioTestCase):
     async def test_cli_marks_units_domain_and_components(self):
         from contextlib import asynccontextmanager, ExitStack

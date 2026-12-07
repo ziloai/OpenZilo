@@ -44,7 +44,7 @@ async with sdk.open_live_audio_stream(
     output="pcm",             # 默认；也可选 "opus"
     queue_size=64,
     timeout_s=60.0,
-    recording_timeout_s=70.0,
+    recording_timeout_s=None,
 ) as stream:
     print("订阅成功，现在可以长按录音键")
     async for event in stream:
@@ -71,7 +71,7 @@ async with sdk.open_live_audio_stream(
 
 `sample_offset` 从 0 开始，每帧增加 320，表示每声道的采样位置；`sample_offset / 16000` 是相对音频时间，不是主机接收时间。每帧单声道为 640 字节、双声道为 1280 字节，不含 WAV 文件头。声道数与设备发送的一致，不做降噪或自动混音。`stream.start` 在收到 START 后可读，`stream.end` 和 `stream.complete` 仅在整段录音校验成功后设置。
 
-进入上下文只等待订阅确认。`timeout_s` 分别限制订阅和等待 START；`recording_timeout_s` 限制 START 之后的接收，总包间等待上限为 5 秒。当前设备一段最多 60 秒，流接收一段后结束；下一段请重新打开上下文。
+进入上下文只等待订阅确认。`timeout_s` 分别限制订阅和等待 START；`recording_timeout_s` 可选限制 START 之后的总接收时长（默认 `None` 支持不限时录音），包间等待上限仍为 5 秒。流接收一段后结束；下一段请重新打开上下文。
 
 应用应及时消费音频事件，处理过慢会导致 `ProtocolError`。本机接收速度不能控制设备发送速度，不能依靠暂停读取来暂停录音。
 
@@ -97,7 +97,7 @@ recording = await sdk.receive_live_audio_file(
     on_packet=None,
     on_subscribed=None,
     timeout_s=60.0,
-    recording_timeout_s=70.0,
+    recording_timeout_s=None,
 )
 ```
 
@@ -106,7 +106,7 @@ recording = await sdk.receive_live_audio_file(
 - `on_subscribed`：设备确认订阅后调用，适合提示用户开始录音。
 - `on_packet`：每收到一个校验通过的 `LiveAudioData` 调用一次。它是原始 Opus 包，整段是否完整要等函数返回才能确定。
 - `timeout_s`：订阅和等待录音开始的最长秒数。
-- `recording_timeout_s`：从开始到结束的总上限；两个包之间最多等待 5 秒。
+- `recording_timeout_s`：从开始到结束的可选总上限（默认 `None` 不限时）；两个包之间最多等待 5 秒。
 
 两个回调可以是同步函数或协程，应尽快返回。该接口将实时收到的 Opus 音频整理成完整文件。回调处理过慢可能导致接收失败。需要 PCM 时使用 `open_live_audio_stream(output="pcm")`。
 
