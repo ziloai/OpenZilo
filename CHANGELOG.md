@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.8.0 - 2026-12-07
+
+### Live audio batching, unlimited duration, and encoder configuration
+
+- Support live audio v2 batching negotiation (`0x0520`) via optional `batch_frames` (1–4) with automatic fallback to legacy v1 framing on older firmware.
+- Change the default `recording_timeout_s` in `open_live_audio_stream()` and `receive_live_audio_file()` to `None` (unlimited recording duration) while keeping explicit finite timeouts supported.
+- Add optional `AudioEncoderConfig` (`0x051C`/`0x051E`) and recording presets for configurable voice DTX and encoder settings on supported firmware.
+
+### IMU runtime configuration and firmware calibration passthrough
+
+- Add optional `ImuRuntimeConfig` for 3-axis low-power and custom IMU streaming modes.
+- Detect firmware-advertised `imu_calibration` capability in `open_calibrated_imu_stream()` to pass through device-calibrated samples without host double-calibration (`applied_components=()`).
+
+### Built-in official OTA verification key and core dependency
+
+- Bump minimum `libopenzilo` dependency to `>=0.2.3`.
+- Default `trusted_public_key=None` in `inspect_firmware_bundle()` and `update_firmware()` to verify signed firmware bundles automatically against the built-in official P-256 public key while preserving explicit PEM overrides.
+
+### CLI, Connect host, and examples
+
+- Add styled terminal UI formatting to the CLI and interactive shell, and harden `ConnectHost` subscription event queues and live-stream validator locking.
+- Modernize existing examples and add examples for 3-axis low-power IMU, voice DTX recording, device events, and device logs.
+
 ## 0.7.0 - 2026-12-01
 
 ### Shared native core and codecs
